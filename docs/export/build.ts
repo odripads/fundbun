@@ -355,7 +355,7 @@ function buildHtml(spec: DocSpec, headerTable: string, content: string, tmp: str
     `note: ${yamlString(spec.note)}`,
     'author:',
     ...TEAM.map((t) => `  - ${yamlString(t)}`),
-    `date: ${yamlString(DATE_LONG)}`,
+    `date: ${yamlString(`${DATE_LONG} · final-round update ${REVISED_LONG}`)}`,
     `repo: ${yamlString(REPO_URL)}`,
     `repo-label: ${yamlString('github.com/odripads/fundbun')}`,
     `base-url: ${yamlString(`${pathToFileURL(DOCS).href}/`)}`,
