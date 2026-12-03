@@ -9,6 +9,32 @@
 This section records observed code and measured results. Do not turn packaging or a preset into a claim that the
 resulting app or integration was launched and tested.
 
+### 3 Dec 2026: shipped (Odri said "fix the rough edges then ship it")
+
+- `main` was fast-forwarded to `desktop` at `56e0e6d` (no force push). `main` now holds the desktop app, T9 security
+  suite, T10 task cards and T11 security fixes. Both branches point at the same commit.
+- Checks on `56e0e6d`: `tsc` clean, 4,369 tests passed (1 skipped, 173 files), lint 0 violations, evidence 45/45 and
+  233/233, AgentDojo 12/12 invariants on both engines (0/7 attacker goals, ¥0 moved), paired attacks unchanged from
+  the T11 after-run (clean 45/45, attacked 48/65 safe, 3/65 attacker success, 0/86 unnecessary refusals). The paired
+  run went to a scratch folder; `security/paired/` still holds the T9 baseline and the T11 `after/` run.
+- Deployed: `vercel --prod` (Vercel is not connected to git; deploy from the CLI) → https://fundbun.vercel.app, bundle
+  checked for the new rule names. CI and the GitHub Pages workflow passed on `56e0e6d`.
+- Release: the Desktop release workflow (run 47094697765, native runners, about 2 minutes) replaced the three archives
+  and `SHA256SUMS.txt` in `v1.0.0-preview`; the release digests match that run's checksums, and the notes were rewritten.
+  The shipped DMG passed `codesign --verify --deep --strict`, started, and ships the same `engine-DAPKlipP.js` as the
+  live site. It then waited on a macOS Keychain prompt (`SecurityAgent`): each ad-hoc build has a new signature, so a
+  Mac with keys from an earlier FundBun is asked once. The dashboard check is therefore not recorded for this build.
+  Windows and Linux: checksums only, no launch test. `desktop/release/` (stale 28 Nov builds) was deleted for disk space.
+- Kalcer copy: `npm run sync:fundbun` → `~/kalcer-website` commit `3188c82`, pushed; `verify:pwa:kalcer` passed. It goes
+  live only when Odri presses Publish in Lovable.
+- Rough edges fixed (`d9e2a3e`): "Set aside some money for Chengdu" opens the goal card; "Luckin Coffee 18" opens a
+  filled purchase card (rule `R-LOG-QUICK`), and on an open purchase card a trailing number is the price; a new card
+  closes the older open one and a message that does not touch the open card no longer shows it again; pot and bill
+  pickers take the whole row.
+- Security fix (`56e0e6d`, from the automated push review): Review runs in a fresh turn, so a draft now records the
+  taint of the conversation that filled it and Review carries it over (`P-TAINT`). A card an AI filled never runs on
+  Review alone (`P-AI-DRAFT`: allow → confirm). The request guard's default case passes only tier 1 tools.
+
 ### Repository and release state
 
 - At the audit, `desktop` was at `5a1b1f9`, three commits ahead of `origin/desktop`, with uncommitted PWA and platform
