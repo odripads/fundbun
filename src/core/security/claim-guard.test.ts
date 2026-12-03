@@ -20,6 +20,11 @@ describe('completion claim guard', () => {
     expect(result.removed).toEqual(expect.arrayContaining(['pay', 'move', 'cancel', 'unfreeze', 'add', 'dispute']))
   })
 
+  it('treats a done warning as an unsupported tripwire claim until it executes', () => {
+    expect(guardCompletionClaims('Done: I will warn you about any purchase over ¥300.', []).removed).toContain('add')
+    expect(guardCompletionClaims('Done: I will warn you about any purchase over ¥300.', ['create_tripwire']).text).toContain('Done:')
+  })
+
   it('keeps truthful claims, denials, pending explanations and general prose', () => {
     expect(guardCompletionClaims('I moved ¥300 to Chengdu.', ['transfer_to_goal']).text).toBe('I moved ¥300 to Chengdu.')
     expect(guardCompletionClaims('I could not move it. The bill is not paid. Nothing was cancelled.', []).text).toBe('I could not move it. The bill is not paid. Nothing was cancelled.')

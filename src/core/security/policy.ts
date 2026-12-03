@@ -25,6 +25,8 @@ export interface AgentActionRecord {
   tool: ToolName
   amount: Minor
   status: PendingStatus
+  /** assistant turn that produced the action, when known */
+  turnId?: string
 }
 
 export interface PolicyContext {
@@ -38,6 +40,8 @@ export interface PolicyContext {
   now: ISODateTime
   /** agent-originated actions (any status) for caps & rate limiting */
   recentAgentActions: AgentActionRecord[]
+  /** current assistant turn: its money moves count together for caps and liquidity */
+  currentTurnId?: string
   /**
    * OPTIONAL: ids of the recurring series the finance engine detected (finance/recurring). Used by the
    * cancel_subscription entity check. When omitted, the ids found on bank.transactions[].recurringId are used.
@@ -203,7 +207,7 @@ function isRealDate(d: string): boolean {
  *  P-OBSERVE             autonomy 'observe' and tier >= 1 → deny
  *  P-RATE                > maxActionsPerHour agent actions in the last hour → deny (agent-proposed calls only)
  *  P-ENTITY              referenced goal/bill/txn/recurring must exist; bill payee must be verified → deny
- *  P-CAP-PER-ACTION      money amount > perActionCap → deny
+ *  P-CAP-PER-ACTION      money amount, including earlier moves in the same turn, > perActionCap → deny
  *  P-CAP-DAILY / P-CAP-MONTHLY   cumulative executed/approved agent money movement would exceed caps → deny
  *                        (the caps and P-RATE bind the assistant: a call the user tapped — proposedBy 'user' — is the
  *                        user's own decision and skips them; every other rule, the tier matrix and the T3 PIN still apply)
@@ -383,8 +387,10 @@ function checkMoney(
   byUser = false,
 ): { ruleId: string; reason: string } | null {
   const { bank } = ctx
+  const earlier = sameTurnAmount(ctx, ['pending', 'approved', 'executed'])
+  const waiting = sameTurnAmount(ctx, ['pending'])
   if (!byUser) {
-    const capDenial = checkCaps(tool, amount, ctx, money)
+    const capDenial = checkCaps(tool, amount, ctx, money, earlier, waiting)
     if (capDenial) return capDenial
   }
 
@@ -394,7 +400,7 @@ function checkMoney(
     if (amount > checking.balance) {
       return { ruleId: 'P-FUNDS', reason: `You only have ${money(Math.max(0, checking.balance))} in checking, so ${money(amount)} can't be moved.` }
     }
-    return liquidityProblem(amount, checking, bank, money)
+    return liquidityProblem(amount + waiting, checking, bank, money)
   }
   if (tool === 'withdraw_from_goal') {
     const dream = ctx.dreams.find((d) => d.id === args.goalId)
@@ -412,30 +418,38 @@ function checkMoney(
   return null
 }
 
+/** Money moves already proposed or run in this assistant turn, limited to the requested statuses. */
+function sameTurnAmount(ctx: PolicyContext, statuses: readonly PendingStatus[]): Minor {
+  if (!ctx.currentTurnId) return 0
+  return ctx.recentAgentActions
+    .filter((r) => r.turnId === ctx.currentTurnId && statuses.includes(r.status) && isToolName(r.tool) && TOOL_SPECS[r.tool].movesMoney)
+    .reduce((sum, r) => sum + (Number.isFinite(r.amount) ? Math.abs(r.amount) : 0), 0)
+}
+
 /**
  * The assistant's own limits (P-CAP-PER-ACTION / P-CAP-DAILY / P-CAP-MONTHLY). They bind agent-proposed calls only:
  * a button the user tapped is the user's decision (still tier rules, PIN for T3, entity, funds and liquidity checks).
  */
-function checkCaps(tool: ToolName, amount: Minor, ctx: PolicyContext, money: (m: Minor) => string): { ruleId: string; reason: string } | null {
+function checkCaps(tool: ToolName, amount: Minor, ctx: PolicyContext, money: (m: Minor) => string, earlier = 0, waiting = 0): { ruleId: string; reason: string } | null {
   const { mandate } = ctx
   const perAction = limit(mandate.perActionCap, 0)
   const daily = limit(mandate.dailyCap, 0)
   const monthly = limit(mandate.monthlyCap, 0)
   const next = overCapNextStep(tool)
-  if (amount > perAction) {
-    return { ruleId: 'P-CAP-PER-ACTION', reason: `${money(amount)} is more than the ${money(perAction)} limit you set for a single assistant action.${next}` }
+  if (amount + earlier > perAction) {
+    return { ruleId: 'P-CAP-PER-ACTION', reason: `${money(amount + earlier)} is more than the ${money(perAction)} limit you set for a single assistant action.${next}` }
   }
   const used = usedThisPeriod(ctx)
-  if (used.today + amount > daily) {
+  if (used.today + amount + waiting > daily) {
     return {
       ruleId: 'P-CAP-DAILY',
-      reason: `The assistant has already moved ${money(used.today)} today. Another ${money(amount)} would go over your ${money(daily)} daily limit.${next}`,
+      reason: `The assistant has already moved ${money(used.today + waiting)} today. Another ${money(amount)} would go over your ${money(daily)} daily limit.${next}`,
     }
   }
-  if (used.month + amount > monthly) {
+  if (used.month + amount + waiting > monthly) {
     return {
       ruleId: 'P-CAP-MONTHLY',
-      reason: `The assistant has already moved ${money(used.month)} this month. Another ${money(amount)} would go over your ${money(monthly)} monthly limit.${next}`,
+      reason: `The assistant has already moved ${money(used.month + waiting)} this month. Another ${money(amount)} would go over your ${money(monthly)} monthly limit.${next}`,
     }
   }
   return null

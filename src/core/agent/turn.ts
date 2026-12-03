@@ -34,6 +34,8 @@ export interface Turn {
   dialogue: DialoguePatch
   /** dedupe for injection notices */
   noticeKeys: Set<string>
+  /** the current user message, used to check AI-proposed action arguments */
+  request?: string
   /** reply language for this turn (the user's message language; default English) */
   lang?: Lang
   /** the user typed their PIN into the message; it was masked before anything was stored or understood */

@@ -335,10 +335,17 @@ export function withoutUngrounded(text: string, ungrounded: readonly string[]): 
 
 function guardClaims(host: AgentHost, turn: Turn, text: string, reads: ReadResult[]): string {
   const proposals = turn.proposals.map((id) => host.state().pending.find((p) => p.id === id)).filter((p) => p !== undefined)
+  const lang = turn.lang ?? 'en'
+  const mismatch = proposals.find((p) => p.decision.ruleIds.includes('P-REQUEST-MISMATCH'))
+  if (mismatch) {
+    const reason = mismatch.decision.reasons[0] ?? (lang === 'zh' ? 'AI 提议的内容与你的要求不符。' : lang === 'id' ? 'Detail yang diajukan AI tidak cocok dengan permintaanmu.' : "The AI's proposed details do not match your request.")
+    addNotice(turn, 'warn', lang === 'zh' ? '请核对 AI 的提议' : lang === 'id' ? 'Periksa usulan AI' : 'Check the AI proposal', reason, `request-mismatch:${mismatch.id}`)
+    trace(turn, 'grounding', 'Reply replaced because the proposed arguments do not match the request', { pendingId: mismatch.id })
+    return lang === 'zh' ? `${reason} 只有确实符合你的意思时，才能在卡片上批准。` : lang === 'id' ? `${reason} Setujui di kartu hanya jika memang itu yang kamu maksud.` : `${reason} Approve it on the card only if it is what you meant.`
+  }
   const executed = proposals.filter((p) => p.status === 'executed').map((p) => p.call.tool)
   const guarded = guardCompletionClaims(text, executed)
   const waiting = proposals.filter((p) => p.status === 'pending')
-  const lang = turn.lang ?? 'en'
   let next = guarded.removed.length && /^(?:done|beres|selesai|完成|好了|已搞定)[!.。！]?$/i.test(guarded.text) ? '' : guarded.text
   if (guarded.removed.length) {
     host.audit('system', 'claim_guard', 'Removed a completion claim with no matching executed action', { claims: guarded.removed, engine: 'llm', turnId: turn.id })

@@ -67,6 +67,7 @@ async function respond(host: AgentHost, text: string, source: 'chat' | 'xray', a
     if (!/[\p{L}\p{N}]/u.test(pin.request.replace(/\[PIN\]/g, ''))) return finishTurn(host, turn, pinOnlyReply(host, turn), input)
   }
   const request = pin.request
+  turn.request = request
   const modelAllowed = source === 'chat' && !pin.masked
   const deterministic = modelAllowed && !files.length && needsDeterministicPath(host, request)
   // Desktop Creator Mode, AI first. A message that is only built-in presets, known colour words, ergonomics or

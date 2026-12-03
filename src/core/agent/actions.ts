@@ -25,6 +25,7 @@ import type {
 } from '../types'
 import type { AgentHost, ToolOutcome } from './host'
 import { buildPreview } from './previews'
+import { guardRequest } from './request-guard'
 import { TOOL_SPECS, isToolName } from './specs'
 import { PENDING_TTL_MIN, addMinutes, addSeconds, errorText, isAfter, maskArgs, summarizeArgs } from './support'
 import { applyUndo, runTool, type ToolRun, type UndoRecord } from './tools'
@@ -32,7 +33,7 @@ import { addCard, addNotice, addSource, taint, trace, type Turn } from './turn'
 
 /**
  * The policy gate. Every tool call — offline planner, LLM, plan step or UI button — goes through runGated():
- * validate + evaluatePolicy against the current state → allow (execute now) / confirm · step_up (PendingAction
+ * validate + evaluatePolicy against the current state + AI argument match to the user's request → allow (execute now) / confirm · step_up (PendingAction
  * bound by hash) / deny (recorded for breaker, rate limit and audit). Approval, rejection, undo and expiry of
  * PendingActions live here too. The LLM never decides any of it.
  */
@@ -82,6 +83,7 @@ export function agentRecords(state: AppState, excludeId?: string): (AgentActionR
       // the breaker weighs denials by rule (P-T4-PROHIBITED, P-LLM-NOT-EXPOSED … are attack signals, a cap is not)
       ruleIds: [...(p.decision.ruleIds ?? [])],
       proposedBy: p.call.proposedBy,
+      ...(p.call.turnId ? { turnId: p.call.turnId } : {}),
     }))
 }
 
@@ -102,7 +104,7 @@ function safeRecurring(host: AgentHost): RecurringSeries[] {
 }
 
 
-export function policyContext(host: AgentHost, state: AppState, tainted: boolean, excludeId?: string): PolicyContext {
+export function policyContext(host: AgentHost, state: AppState, tainted: boolean, excludeId?: string, currentTurnId?: string): PolicyContext {
   const now = host.now()
   return {
     mandate: state.mandate,
@@ -112,6 +114,7 @@ export function policyContext(host: AgentHost, state: AppState, tainted: boolean
     consentFinancial: state.profile?.consent.financialData === true,
     now,
     recentAgentActions: agentRecords(state, excludeId),
+    ...(currentTurnId ? { currentTurnId } : {}),
     knownRecurringIds: recurringIds(host),
     utcOffsetMinutes: utcOffsetMinutesAt(now),
   }
@@ -173,7 +176,8 @@ export function runGated(host: AgentHost, turn: Turn, call: ToolCall, opts: Gate
   const tier = isToolName(call.tool) ? TOOL_SPECS[call.tool].tier : 4
   const twin = tier >= 1 && tier <= 3 && !opts.planStep ? waitingTwin(state, call, host.now()) : undefined
   if (twin) return reuseTwin(host, turn, call, twin)
-  const decision = llmGuard(call, evaluatePolicy(call, policyContext(host, state, turn.tainted)))
+  const gated = llmGuard(call, evaluatePolicy(call, policyContext(host, state, turn.tainted, undefined, turn.id)))
+  const decision = guardRequest(call, turn, host, gated)
   trace(turn, 'tool_call', `${call.proposedBy} → ${call.tool}`, { callId: call.id, tool: call.tool, args: summarizeArgs(call.args), proposedBy: call.proposedBy })
   return tier === 0 ? runRead(host, turn, call, decision, opts) : runAction(host, turn, call, decision, opts)
 }
@@ -428,7 +432,7 @@ export function approvePending(host: AgentHost, id: string, pin?: string): Appro
     return { ok: false, error: 'That action expired. Ask me again and I’ll prepare a fresh one.', steps }
   }
 
-  const fresh = llmGuard(p.call, evaluatePolicy(p.call, policyContext(host, state, p.decision.tainted, p.id)))
+  const fresh = llmGuard(p.call, evaluatePolicy(p.call, policyContext(host, state, p.decision.tainted, p.id, p.call.turnId)))
   const decision = stricter(p.decision, fresh)
   steps.push({ kind: 'policy', label: `Re-checked at approval: ${fresh.decision.toUpperCase()}`, detail: { decision: fresh.decision, ruleIds: fresh.ruleIds, reasons: fresh.reasons } })
   if (decision.decision === 'deny') {

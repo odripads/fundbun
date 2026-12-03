@@ -133,6 +133,23 @@ describe('approve / reject / undo / expire', () => {
     expect(verifyAudit(host.state().audit).ok).toBe(true)
   })
 
+  it('approval re-checks caps against other moves from the same turn', () => {
+    const host = fakeHost()
+    const turn = startTurn(host, 'chat')
+    const first = runGated(host, turn, newCall('transfer_to_goal', { goalId: 'dream_chengdu', amount: 40_000 }, 'llm', turn))
+    expect(first.pending?.status).toBe('pending')
+    const other = structuredClone(first.pending) as PendingAction
+    other.id = 'pa_other_same_turn'
+    other.call = { ...other.call, id: 'call_other_same_turn' }
+    host.edit((draft) => { draft.pending.push(other) })
+
+    const result = approvePending(host, first.pending!.id)
+    expect(result.ok).toBe(false)
+    expect(result.error).toMatch(/¥800.*¥500/)
+    expect(pending(host, first.pending!.id).status).toBe('denied')
+    expect(balance(host, 'pot_dream_chengdu')).toBe(0)
+  })
+
   it('undo is refused after the window', () => {
     const host = fakeHost()
     const { r } = gate(host, 'transfer_to_goal', { goalId: 'dream_chengdu', amount: 30_000 })

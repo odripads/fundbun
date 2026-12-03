@@ -10,7 +10,7 @@ const CLAIMS: [ClaimKind, RegExp][] = [
   ['move', /\b(?:moved|transferred|stashed)\b|\b(?:dipindahkan|memindahkan|mentransfer|ditabung)\b|(?:已转|已移动|转了|存入)/i],
   ['cancel', /\b(?:cancelled|canceled)\b|\b(?:dibatalkan|membatalkan)\b|(?:已取消|取消了)/i],
   ['unfreeze', /\b(?:unfroze|unfrozen)\b|\b(?:membuka pembekuan|mengaktifkan kembali)\b|(?:已解冻|解除暂停)/i],
-  ['add', /\b(?:added|created|logged)\b|\b(?:ditambahkan|menambahkan|dicatat|mencatat|dibuat)\b|(?:已添加|已记录|已创建|添加了)/i],
+  ['add', /\b(?:added|created|logged)\b|\b(?:done|beres|selesai)\b\s*[:\-]?\s*(?:i\s+)?(?:will\s+)?(?:warn|alert|remind)\b|\b(?:ditambahkan|menambahkan|dicatat|mencatat|dibuat)\b|(?:已添加|已记录|已创建|添加了)/i],
   ['dispute', /\b(?:disputed|opened a dispute)\b|\b(?:disengketakan|mengajukan sengketa)\b|(?:已申诉|已发起争议)/i],
 ]
 
