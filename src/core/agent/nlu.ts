@@ -1359,7 +1359,8 @@ function payeeRule(p: Parsed): RuleHit | null {
 }
 
 const LEAD_IN = '(?:(?:please|pls|plz|kindly|can you|could you|would you|will you|can u|could u|can i|could i|may i|bun|hey bun|ok|okay|now|also|and|then|just|go ahead and|help me|i want to|i wanna|i\'d like to|i would like to|i need to|let\'s|lets|let us|i want you to|tolong|bantu|帮我|请|麻烦你?)[\\s,]*)*'
-const MOVE_VERBS = 'transfer|send|wire|remit|e-?transfer|pay|give|lend|move|put|save|stash|add|deposit|top up|top-up|chuck|throw|park|feed|kirim|bayar|kasih|tabung|simpan|masukkan|pindahkan'
+// "set aside" and "sisihkan" save into a pot the same way "put" does: "set aside some money for Chengdu"
+const MOVE_VERBS = 'transfer|send|wire|remit|e-?transfer|pay|give|lend|move|put|save|stash|add|deposit|top up|top-up|chuck|throw|park|feed|set aside|kirim|bayar|kasih|tabung|simpan|masukkan|pindahkan|sisihkan|menyisihkan'
 // "把800块存到成都": the 把-construction puts the amount before the verb
 const IMPERATIVE_MOVE_RE = new RegExp(`^${LEAD_IN}(?:(?:${MOVE_VERBS})\\b|存|放|转|往|把[^，。,.]{0,14}?(?:存|放|转|挪))`)
 const TRANSFER_VERB_RE = /\b(?:transfer|send|wire|remit|e-?transfer|pay|give|lend|move|venmo|zelle|paypal|kirim|bayar|kasih|pinjamkan)\b|转账|转钱|打钱|汇款|汇钱|转给|借给|打给|发红包|转到|转入|转进|转去|汇到|汇入|打到|转\s*\d/
@@ -1541,6 +1542,21 @@ const ADD_SUBSCRIPTION_RE = /\b(?:add|create|record)\s+(?:a\s+|an\s+|new\s+)?(?:
 const DAILY_PLAN_RE = /\b(?:set|change|update)\b[^.?!]{0,30}\b(?:daily|per[- ]day)\s+(?:amount|spending|budget|limit)\b|\b(?:set|change|update)\s+(?:my\s+)?daily\s+amount\b|\b(?:atur|ubah|tetapkan)\b[^.?!]{0,20}\b(?:jumlah|anggaran|batas)\s+harian\b|设置(?:每日|每天)(?:金额|预算|限额)/
 const GOAL_TARGET_DATE_RE = /\b(?:set|change|update)\b[^.?!]{0,40}\b(?:goal|dream)\b[^.?!]{0,30}\b(?:target\s+date|deadline)\b|\b(?:set|change|update)\b[^.?!]{0,25}\b(?:target\s+date|deadline)\b[^.?!]{0,25}\b(?:goal|dream)\b|\b(?:atur|ubah)\b[^.?!]{0,30}\b(?:tanggal\s+target|tenggat)\b[^.?!]{0,20}\bimpian\b|设置.{0,12}(?:目标|梦想).{0,8}(?:目标日期|截止日期)/
 
+// "Luckin Coffee 18": a shop the user already buys from, then a price, and nothing else. That is a purchase to log,
+// so it opens the purchase card with both filled in. The amount reader skips "Coffee 18" as a model number, so the
+// price is read here. Nothing is recorded until the user reviews the card.
+const QUICK_LOG_RE = /^(.{2,40}?)\s+(?:¥|rmb\s*)?(\d{1,6}(?:\.\d{1,2})?)\s*(?:yuan|rmb|kuai|元|块)?$/
+
+function quickLogRule(p: Parsed): RuleHit | null {
+  const hit = QUICK_LOG_RE.exec(p.norm)
+  if (!hit) return null
+  const shop = p.ctx.merchants.find((name) => normalizeText(name) === hit[1])
+  if (!shop) return null
+  const amount = parseAmount(hit[2], p.ctx.currency)
+  if (amount === null || amount <= 0) return null
+  return { intent: 'help', rule: 'R-LOG-QUICK', confidence: 0.9, slots: { focus: 'log_expense', merchant: shop, amount } }
+}
+
 function routeRule(p: Parsed): RuleHit | null {
   const n = p.norm
   if (HANDOFF_RE.test(n)) return { intent: 'help', rule: 'R-HANDOFF', confidence: 0.95, slots: { focus: 'handoff' } }
@@ -1677,6 +1693,7 @@ const RULES: ((p: Parsed) => RuleHit | null)[] = [
   payeeRule,
   overviewFocusRule,
   routeRule,
+  quickLogRule,
   whatIfRule,
   moneyMoveRule,
   recommendCancelRule,

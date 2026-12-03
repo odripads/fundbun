@@ -122,10 +122,13 @@ function EditableDraft({ draft }: { draft: TaskDraft }) {
           const label = taskDraftFieldLabel(field, draft.lang)
           const isMissing = missing.includes(field.key)
           if (['goal', 'bill', 'category', 'cadence', 'source', 'tripwireKind'].includes(field.kind)) {
+            // pot and bill names are the user's own and can be long ("Weekend in Chengdu"), so they get the whole row
+            const wide = field.kind === 'goal' || field.kind === 'bill'
+            const chosen = options(field).find((o) => o.value === value(field))?.label
             return (
-              <label key={field.key} className={styles.selectField}>
+              <label key={field.key} className={wide ? `${styles.selectField} ${styles.wide}` : styles.selectField}>
                 <span>{label}{isMissing ? <strong>Missing</strong> : null}</span>
-                <select value={value(field)} disabled={inactive} onChange={(e) => choose(field, e.currentTarget.value)} aria-label={label}>
+                <select value={value(field)} disabled={inactive} onChange={(e) => choose(field, e.currentTarget.value)} aria-label={label} title={chosen}>
                   <option value="">Choose…</option>
                   {options(field).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                 </select>

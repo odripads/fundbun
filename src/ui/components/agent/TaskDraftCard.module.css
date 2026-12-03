@@ -41,6 +41,10 @@
   min-width: 0;
 }
 
+.wide {
+  grid-column: 1 / -1;
+}
+
 .selectField > span {
   display: flex;
   align-items: center;
@@ -69,6 +73,7 @@
   color: var(--text);
   font: inherit;
   font-size: var(--fs-sm);
+  text-overflow: ellipsis;
 }
 
 .selectField select:focus-visible {

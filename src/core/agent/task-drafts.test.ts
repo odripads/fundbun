@@ -89,4 +89,47 @@ describe('task drafts', () => {
     expect(updated.text).toContain('金额: ¥25')
     expect(updated.text).toContain('保留')
   })
+
+  it('opens a goal card from "set aside some money for Chengdu"', async () => {
+    const app = demo()
+    const reply = await app.sendMessage('Set aside some money for Chengdu')
+    const id = reply.cards?.find((c) => c.type === 'task_draft')?.draftId
+    expect(id).toBeTruthy()
+    const draft = app.getSnapshot().state.taskDrafts.find((d) => d.id === id)!
+    expect(draft).toMatchObject({ tool: 'transfer_to_goal', status: 'filling', args: { goalId: 'dream_chengdu' } })
+    expect(missingDraftFields(draft)).toEqual(['amount'])
+    expect(app.getSnapshot().state.pending).toHaveLength(0)
+  })
+
+  it('reads a shop and a price as a purchase to log, with or without an open card', async () => {
+    const app = demo()
+    const quick = await app.sendMessage('Luckin Coffee 18')
+    const quickId = quick.cards?.find((c) => c.type === 'task_draft')?.draftId
+    expect(app.getSnapshot().state.taskDrafts.find((d) => d.id === quickId)).toMatchObject({
+      tool: 'log_spending', status: 'ready', args: { merchant: 'Luckin Coffee', amount: 1800, category: 'coffee_tea', source: 'chat' },
+    })
+    expect(app.getSnapshot().state.pending).toHaveLength(0)
+
+    const open = await app.sendMessage('Log an expense')
+    const openId = open.cards?.find((c) => c.type === 'task_draft')?.draftId
+    await app.sendMessage('Sweet Bakery 18.50')
+    expect(app.getSnapshot().state.taskDrafts.find((d) => d.id === openId)?.args).toMatchObject({ merchant: 'Sweet Bakery', amount: 1850 })
+    // "make it 25" still edits the amount and is not read as a shop called "make it"
+    await app.sendMessage('make it 25')
+    expect(app.getSnapshot().state.taskDrafts.find((d) => d.id === openId)?.args).toMatchObject({ merchant: 'Sweet Bakery', amount: 2500 })
+  })
+
+  it('shows one card when a new request replaces an open one, and closes the old card', async () => {
+    const app = demo()
+    const first = await app.sendMessage('Log an expense')
+    const firstId = first.cards?.find((c) => c.type === 'task_draft')?.draftId
+    const second = await app.sendMessage('Log an expense')
+    const cards = second.cards?.filter((c) => c.type === 'task_draft') ?? []
+    expect(cards).toHaveLength(1)
+    expect(cards[0].draftId).not.toBe(firstId)
+    const drafts = app.getSnapshot().state.taskDrafts
+    expect(drafts.find((d) => d.id === firstId)?.status).toBe('cancelled')
+    expect(drafts.filter((d) => d.status === 'filling' || d.status === 'ready')).toHaveLength(1)
+    expect(app.updateTaskDraft(firstId!, { amount: 100 }).ok).toBe(false)
+  })
 })

@@ -1,7 +1,8 @@
 import { CATEGORIES } from '../categories'
 import { addDays } from '../dates'
 import { uid } from '../ids'
-import type { AppState, Cadence, CategoryId, TaskDraft, TaskDraftTool, ToolCall } from '../types'
+import { parseAmount } from '../money'
+import type { AppState, Cadence, CategoryId, Currency, TaskDraft, TaskDraftTool, ToolCall } from '../types'
 import { newCall, runGated, type GateResult } from './actions'
 import { detectDialogueAct, slotHints } from './dialogue'
 import type { AgentHost } from './host'
@@ -143,6 +144,13 @@ export function createTaskDraft(host: AgentHost, turn: Turn, input: DraftInput):
   }
   draft.status = missingDraftFields(draft).length ? 'filling' : 'ready'
   host.mutate((state) => {
+    // one card is open at a time: follow-ups only ever reach the newest, so an older open card is closed, not left editable
+    for (const older of state.taskDrafts) {
+      if (older.status !== 'filling' && older.status !== 'ready') continue
+      older.status = 'cancelled'
+      older.updatedAt = now
+      host.audit('user', 'user_action', `Task draft replaced by a new request: ${taskDraftTitle(older)}`, { type: 'task_draft', draftId: older.id, tool: older.tool })
+    }
     state.taskDrafts.push(draft)
     host.audit('agent', 'user_action', `Task draft started: ${taskDraftTitle(draft)}`, {
       type: 'task_draft', draftId: draft.id, tool: draft.tool, args: summarizeArgs(args), status: draft.status, expiresAt: draft.expiresAt,
@@ -250,6 +258,20 @@ function subscriptionNameHint(text: string): string | undefined {
   return match?.[1].split(/\s+(?:for|at|on|costing|monthly|weekly|quarterly|yearly|tomorrow|today)\b/i)[0].replace(/[.!?。！？]+$/, '').trim()
 }
 
+// "Luckin Coffee 18" or "Sweet Bakery 18" on an open purchase card: the amount reader skips a short number right after
+// a name as a model number ("Birkin 25"), but here a number at the end is the price, and a name before it is the shop
+const TRAILING_PRICE_RE = /^(.{1,60}?)\s+(?:¥|rmb\s*)?(\d{1,6}(?:\.\d{1,2})?)\s*(?:yuan|rmb|kuai|元|块)?[.!]?$/iu
+const NOT_A_SHOP_RE = /^(?:make|change|set|update|edit|it|its|it's|actually|no|nope|wait|amount|price|cost|costs|was|is|for|the|and|then|instead|oh|ok|okay|so|um|uh|paid|spent|total)\b/i
+
+function trailingPrice(text: string, currency: Currency): { amount?: number; shop?: string } {
+  const hit = TRAILING_PRICE_RE.exec(text.trim())
+  if (!hit) return {}
+  const amount = parseAmount(hit[2], currency) ?? undefined
+  const lead = hit[1].trim()
+  const shop = /^\p{Lu}/u.test(lead) && !NOT_A_SHOP_RE.test(lead) && lead.split(/\s+/).length <= 4 ? lead : undefined
+  return { ...(amount !== undefined && amount > 0 ? { amount } : {}), ...(shop ? { shop } : {}) }
+}
+
 function put(patch: Record<string, unknown>, key: string, value: unknown): void {
   if (value !== undefined) patch[key] = value
 }
@@ -277,12 +299,14 @@ export function draftPatchFromText(host: AgentHost, draft: TaskDraft, text: stri
       put(patch, 'billId', hints.billId)
       if (date) patch.date = date === state.bank.today ? undefined : date
       break
-    case 'log_spending':
-      put(patch, 'merchant', merchantHint(text, nlu.slots.merchant))
-      put(patch, 'amount', hints.amount)
+    case 'log_spending': {
+      const trailing = hints.amount === undefined ? trailingPrice(text, state.profile?.currency ?? 'CNY') : {}
+      put(patch, 'merchant', merchantHint(text, nlu.slots.merchant) ?? trailing.shop)
+      put(patch, 'amount', hints.amount ?? trailing.amount)
       put(patch, 'date', date)
       put(patch, 'category', hints.category)
       break
+    }
     case 'create_tripwire': {
       const kind = nlu.slots.tripwireKind ?? (hints.percent !== undefined ? 'month_pct' : hints.amount !== undefined ? 'single_over' : undefined)
       put(patch, 'kind', kind)
@@ -399,11 +423,15 @@ export function respondToTaskDraft(host: AgentHost, turn: Turn, text: string): D
     })
     return null
   }
-  addCard(turn, { type: 'task_draft', draftId: existing.id })
-  if (act?.act === 'affirm') return { text: taskDraftReply(host, existing, false), intent: existing.intent, suggestions: [] }
+  if (act?.act === 'affirm') {
+    addCard(turn, { type: 'task_draft', draftId: existing.id })
+    return { text: taskDraftReply(host, existing, false), intent: existing.intent, suggestions: [] }
+  }
   const body = act?.act === 'correction' ? act.body : text
   const patch = draftPatchFromText(host, existing, body)
+  // nothing for this card: the message goes on as a new request, and the card is not shown again beside it
   if (!Object.keys(patch).length) return null
+  addCard(turn, { type: 'task_draft', draftId: existing.id })
   const result = updateDraft(host, existing, patch)
   if (!result.ok) return { text: result.error ?? 'That draft could not be changed.', intent: existing.intent, suggestions: [] }
   const draft = host.state().taskDrafts.find((d) => d.id === existing.id)
