@@ -58,26 +58,29 @@ afterEach(async () => {
 })
 
 describe('ChatScreen — first open', () => {
-  it('greets in the user’s tone with six starters covering the judged tasks', async () => {
+  it('opens with the daily question, six area chips and the existing safety notes', async () => {
     const { container } = await renderChat(demo('mei'))
-    expect(container.querySelector('h2')?.textContent).toBe('Spill the tea, Jing')
-    const starters = Array.from(container.querySelectorAll('ul button')).map((b) => b.textContent)
-    expect(starters).toEqual([
-      'How am I doing this month?',
-      'Where did my money go?',
-      'Check my bills',
-      'Can I afford ¥1,299 sneakers?',
-      'Help me get back on track',
-      'Move ¥300 to my Chengdu fund',
-    ])
+    expect(container.querySelector('h2')?.textContent).toBe('What do you want to sort out today?')
+    const areas = Array.from(container.querySelectorAll('[role="group"][aria-label="FundBun areas"] button')).map((b) => b.textContent)
+    expect(areas).toEqual(['This month', 'Bills', 'Goals', 'Add spending', 'Tripwires', 'Your AI'])
+    expect(container.textContent).toContain('Can’t pay strangers')
     expect(container.querySelector('[aria-label="AI-generated · On-device rules"]')).not.toBeNull()
+  })
+
+  it('opens a spending draft from its area chip', async () => {
+    const app = demo()
+    const { container } = await renderChat(app)
+    await click(byText(container, 'Add spending', 'button'))
+    await flush()
+    expect(app.getSnapshot().state.taskDrafts[0]).toMatchObject({ tool: 'log_spending', status: 'filling' })
+    expect(lastBot(container).textContent).toContain('Filling in')
   })
 
   it('sends a starter and answers with an AI-labelled reply and the mirror card', async () => {
     const app = demo('mei')
     const spy = vi.spyOn(app, 'sendMessage')
     const { container } = await renderChat(app)
-    await click(byText(container, 'How am I doing this month?', 'button'))
+    await click(byText(container, 'This month', 'button'))
     await flush()
     expect(spy).toHaveBeenCalledWith('How am I doing this month?')
     const reply = lastBot(container)
@@ -343,6 +346,6 @@ describe('ChatScreen — menu', () => {
     await click(byText(dialog()!, 'Clear conversation', 'button'))
     await flush()
     expect(app.getSnapshot().state.chat).toEqual([])
-    expect(container.textContent).toContain('Try asking')
+    expect(container.textContent).toContain('What do you want to sort out today?')
   })
 })

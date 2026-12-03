@@ -182,6 +182,19 @@
   margin-top: var(--s-1);
 }
 
+.areaChips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.areaChips > button {
+  min-height: 44px;
+}
+
 .startersBlock {
   min-width: 0;
 }
