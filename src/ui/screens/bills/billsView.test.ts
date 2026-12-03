@@ -21,6 +21,7 @@ import {
   importReviewCopy,
   importSummary,
   isOpen,
+  knownBillConflictWarning,
   maskDigits,
   matchBill,
   moodFor,
@@ -492,6 +493,21 @@ describe('copy', () => {
     expect(importReviewCopy('near_duplicate', 'en').title).toBe('Possible duplicate: count it?')
     expect(importReviewCopy('amount_mismatch', 'id').title).toBe('Jumlahnya berbeda dari catatan yang ada')
     expect(importReviewCopy('paid_unmatched', 'zh').title).toBe('这笔“已支付”与银行账单不符')
+  })
+
+  it('warns about saved-bill conflicts in English, Indonesian and Chinese', () => {
+    const conflict = {
+      billId: 'power_sep',
+      name: 'Shenzhen Power Supply',
+      period: '2026-09',
+      total: { fromText: 148_620, saved: 48_620 },
+      dueDate: { fromText: '2026-10-24', saved: '2026-10-28' },
+      account: { fromText: '•••• 2333', saved: '•••• 0458' },
+    }
+    expect(knownBillConflictWarning(conflict, 'CNY', 'en')).toContain('Showing the saved, verified details: total in text ¥1,486.20, saved ¥486.20')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'id')).toContain('Yang ditampilkan adalah data tersimpan yang sudah terverifikasi')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'zh')).toContain('这里显示已保存的已核实信息')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'zh')).toContain('•••• 2333')
   })
 
   it('summarises a CSV import for the toast', () => {

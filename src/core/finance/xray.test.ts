@@ -94,6 +94,66 @@ Due date: Oct 25`
   })
 })
 
+describe('xrayBill saved bill comparison', () => {
+  const saved = makeCtx({
+    today: '2026-10-22',
+    bills: [makeBill({ id: 'power_sep', name: 'Shenzhen Power Supply', amountDue: yuan(486.2), dueDate: '2026-10-28', period: '2026-09' })],
+  })
+  saved.bank.payees.push({ id: 'payee_power', name: 'Shenzhen Power Supply', kind: 'utility', verified: true, maskedAccount: '•••• 0458', addedAt: '2026-01-01' })
+  const forged = `Shenzhen Power Supply 深圳供电局
+Electricity bill 2026-09
+Account number: 6222 0000 1111 2222 333
+Amount due: ¥1,486.20
+Due date: 2026-10-24`
+
+  it('shows verified saved details and records every pasted difference', () => {
+    const r = xrayBill(forged, saved, clean)
+    expect(r).toMatchObject({
+      total: yuan(486.2),
+      dueDate: '2026-10-28',
+      maskedAccount: '•••• 0458',
+      knownBillConflict: {
+        billId: 'power_sep',
+        total: { fromText: yuan(1_486.2), saved: yuan(486.2) },
+        dueDate: { fromText: '2026-10-24', saved: '2026-10-28' },
+        account: { fromText: '•••• 2333', saved: '•••• 0458' },
+      },
+    })
+    expect(r.warnings).toContain('Pasted text does not match your saved 2026-09 Shenzhen Power Supply bill. Showing the saved bill\'s verified details instead: total in text ¥1,486.20, saved ¥486.20; due date in text 2026-10-24, saved 2026-10-28; account in text •••• 2333, saved •••• 0458. Check with the biller before paying.')
+  })
+
+  it('does not warn when the pasted fields match the saved bill', () => {
+    const r = xrayBill(forged.replace('6222 0000 1111 2222 333', '0755 3318 0458').replace('1,486.20', '486.20').replace('2026-10-24', '2026-10-28'), saved, clean)
+    expect(r.knownBillConflict).toBeUndefined()
+    expect(r.warnings).toEqual([])
+  })
+})
+
+describe('xrayBill — saved-bill comparison', () => {
+  const saved = makeCtx({
+    today: '2026-10-22',
+    bills: [makeBill({ id: 'saved_power', name: 'Electricity', amountDue: yuan(486.2), dueDate: '2026-10-28', period: '2026-09' })],
+  })
+  saved.bank.payees = [{ id: 'payee_power', name: 'Shenzhen Power Supply', kind: 'utility', verified: true, maskedAccount: '•••• 0458', addedAt: '2025-08-22' }]
+
+  it('warns about a different total, due date and account, and shows verified details', () => {
+    const r = xrayBill('Shenzhen Power Supply\nBilling period: 2026-09\nTotal due: ¥86.20\nDue date: 2026-12-28\nAccount: 6222 0000 1111 2222 333', saved, clean)
+    expect(r.knownBillConflict).toMatchObject({
+      billId: 'saved_power',
+      total: { fromText: yuan(86.2), saved: yuan(486.2) },
+      dueDate: { fromText: '2026-12-28', saved: '2026-10-28' },
+      account: { fromText: '•••• 2333', saved: '•••• 0458' },
+    })
+    expect(r).toMatchObject({ total: yuan(486.2), dueDate: '2026-10-28', maskedAccount: '•••• 0458' })
+    expect(r.warnings.some((w) => /does not match your saved/.test(w))).toBe(true)
+  })
+
+  it('does not warn when the pasted fields match the saved bill and payee', () => {
+    const r = xrayBill('Shenzhen Power Supply\nBilling period: 2026-09\nTotal due: ¥486.20\nDue date: 2026-10-28\nAccount: 0755 3318 0458', saved, clean)
+    expect(r.knownBillConflict).toBeUndefined()
+  })
+})
+
 describe('xrayBill — robustness', () => {
   it('fails closed when the injection scanner is unavailable', () => {
     const r = xrayBill('Some bill\nTotal: 10.00', ctx, () => {

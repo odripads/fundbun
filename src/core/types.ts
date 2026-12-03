@@ -264,6 +264,20 @@ export interface BillFinding {
   evidence: Record<string, number | string>
 }
 
+export interface BillFieldConflict<T> {
+  fromText: T
+  saved: T
+}
+
+export interface KnownBillConflict {
+  billId: string
+  name: string
+  period: YearMonth
+  total?: BillFieldConflict<Minor>
+  dueDate?: BillFieldConflict<ISODate>
+  account?: BillFieldConflict<string>
+}
+
 export interface XrayResult {
   merchant?: string
   total?: Minor
@@ -276,6 +290,8 @@ export interface XrayResult {
   injection: InjectionReport
   /** comparison against history of the same merchant, if any */
   comparison?: { previousAverage: Minor; changePct: number }
+  /** a pasted bill disagrees with the saved bill whose verified details are shown instead */
+  knownBillConflict?: KnownBillConflict
 }
 
 // ───────────────────────────── dreams / goals ─────────────────────────────

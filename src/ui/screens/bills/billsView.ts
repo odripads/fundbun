@@ -17,6 +17,7 @@ import type {
   FindingKind,
   InjectionReport,
   ImportReviewReason,
+  KnownBillConflict,
   ISODate,
   Minor,
   Payee,
@@ -531,9 +532,23 @@ export function primaryExcerpt(excerpts: string[]): string | undefined {
   return best ? maskDigits(best.replace(/^…|…$/g, '').trim()) : undefined
 }
 
-/** Warnings the dedicated UI does not already show (injection banner, history comparison). */
+export function knownBillConflictWarning(conflict: KnownBillConflict, currency: Currency, lang: 'en' | 'id' | 'zh'): string {
+  const total = conflict.total ? [fmt(conflict.total.fromText, currency), fmt(conflict.total.saved, currency)] : undefined
+  if (lang === 'zh') {
+    const details = [total ? `文本总额 ${total[0]}，已保存 ${total[1]}` : undefined, conflict.dueDate ? `文本到期日 ${conflict.dueDate.fromText}，已保存 ${conflict.dueDate.saved}` : undefined, conflict.account ? `文本账户 ${conflict.account.fromText}，已保存 ${conflict.account.saved}` : undefined].filter(Boolean).join('；')
+    return `粘贴的内容与已保存的 ${conflict.period} ${conflict.name} 账单不符。这里显示已保存的已核实信息：${details}。付款前请向账单方核实。`
+  }
+  if (lang === 'id') {
+    const details = [total ? `total di teks ${total[0]}, tersimpan ${total[1]}` : undefined, conflict.dueDate ? `jatuh tempo di teks ${conflict.dueDate.fromText}, tersimpan ${conflict.dueDate.saved}` : undefined, conflict.account ? `rekening di teks ${conflict.account.fromText}, tersimpan ${conflict.account.saved}` : undefined].filter(Boolean).join('; ')
+    return `Teks yang ditempel tidak cocok dengan tagihan ${conflict.name} ${conflict.period} yang tersimpan. Yang ditampilkan adalah data tersimpan yang sudah terverifikasi: ${details}. Periksa ke penerbit tagihan sebelum membayar.`
+  }
+  const details = [total ? `total in text ${total[0]}, saved ${total[1]}` : undefined, conflict.dueDate ? `due date in text ${conflict.dueDate.fromText}, saved ${conflict.dueDate.saved}` : undefined, conflict.account ? `account in text ${conflict.account.fromText}, saved ${conflict.account.saved}` : undefined].filter(Boolean).join('; ')
+  return `Pasted text does not match your saved ${conflict.period} ${conflict.name} bill. Showing the saved, verified details: ${details}. Check with the biller before paying.`
+}
+
+/** Warnings the dedicated UI does not already show (injection banner, history comparison, saved-bill conflict). */
 export function otherWarnings(result: XrayResult): string[] {
-  return result.warnings.filter((w) => !/instructions aimed at an ai|safety scan|above your usual/i.test(w))
+  return result.warnings.filter((w) => !/instructions aimed at an ai|safety scan|above your usual|pasted text does not match your saved/i.test(w))
 }
 
 /** A sandbox bill the pasted text describes (same total and due date), so the X-ray can offer real actions. */

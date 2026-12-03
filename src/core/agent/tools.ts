@@ -454,6 +454,7 @@ function xrayBillTool(args: Args, host: AgentHost): ToolRun {
     warnings: result.warnings,
     injection: { suspicious: result.injection.suspicious, score: result.injection.score, signals: result.injection.signals },
     comparison: result.comparison,
+    knownBillConflict: result.knownBillConflict,
   })
   const f = money(host.state())
   const summary = `${result.merchant ?? 'Bill'}${result.total !== undefined ? ` ${f(result.total)}` : ''}${result.injection.suspicious ? ' · injection flagged' : ''}`
