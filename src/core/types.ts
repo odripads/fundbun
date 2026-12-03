@@ -724,6 +724,7 @@ export type AuditType =
   | 'kill_switch'
   | 'injection_detected'
   | 'grounding_violation'
+  | 'claim_guard'
   | 'llm_request'
   | 'llm_response'
   | 'data_import'

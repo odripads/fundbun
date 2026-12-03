@@ -1,3 +1,4 @@
+import { guardCompletionClaims } from '../security/claim-guard'
 import { checkGrounding } from '../security/grounding'
 import { UNTRUSTED_REMINDER, sanitizeUntrusted, wrapUntrusted } from '../security/injection'
 import { redactDeep } from '../security/redact'
@@ -16,6 +17,7 @@ import { TOOL_SPECS, isToolName, llmToolDefinitions } from './specs'
 import { currencyOf, errorText } from './support'
 import { addNotice, trace, type Turn } from './turn'
 import { composeReply, suggestionsFor } from './voice'
+import { reasonIn } from './voice-i18n'
 
 /**
  * The LLM engine: the model may only PROPOSE tool calls; each one goes through the same policy gate as the
@@ -252,7 +254,7 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
   const report = grounding(text)
   trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Ungrounded numbers: ${report.ungrounded.join(', ')}`, report)
   if (!report.ok) text = repairGrounding(host, turn, text, report, reads, (reply) => grounding(reply).ok)
-  text = guardClaims(host, turn, text)
+  if (!general) text = guardClaims(host, turn, text, reads)
   const intent = reads[0] ? TOOL_INTENT[reads[0].tool] ?? 'unknown' : 'unknown'
   return { text, intent, suggestions: general ? [] : suggestionsFor(intent), grounding: report, ...(own.via ? { via: own.via } : {}), ...(rich ? { rich: true } : {}) }
 }
@@ -288,11 +290,35 @@ export function withoutUngrounded(text: string, ungrounded: readonly string[]): 
   return out.replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/** The model must never claim a pending action happened. */
-function guardClaims(host: AgentHost, turn: Turn, text: string): string {
-  const waiting = turn.proposals.map((id) => host.state().pending.find((p) => p.id === id)).filter((p) => p?.status === 'pending')
-  if (!waiting.length || /approv|card|confirm|PIN/i.test(text)) return text
-  return `${text} Nothing happens until you approve it on the card.`
+function guardClaims(host: AgentHost, turn: Turn, text: string, reads: ReadResult[]): string {
+  const proposals = turn.proposals.map((id) => host.state().pending.find((p) => p.id === id)).filter((p) => p !== undefined)
+  const executed = proposals.filter((p) => p.status === 'executed').map((p) => p.call.tool)
+  const guarded = guardCompletionClaims(text, executed)
+  const waiting = proposals.filter((p) => p.status === 'pending')
+  const lang = turn.lang ?? 'en'
+  let next = guarded.removed.length && /^(?:done|beres|selesai|完成|好了|已搞定)[!.。！]?$/i.test(guarded.text) ? '' : guarded.text
+  if (guarded.removed.length) {
+    host.audit('system', 'claim_guard', 'Removed a completion claim with no matching executed action', { claims: guarded.removed, engine: 'llm', turnId: turn.id })
+    addNotice(
+      turn,
+      'warn',
+      lang === 'zh' ? '未完成的操作说明已更正' : lang === 'id' ? 'Klaim tindakan yang belum terjadi dihapus' : 'Unverified completion claim removed',
+      lang === 'zh' ? '回复提到了本轮没有完成的操作，我已删除那句。请以卡片和实际结果为准。' : lang === 'id' ? 'Jawaban AI mengaku melakukan tindakan yang tidak terjadi. Bagian itu kuhapus; cek kartu dan hasil sebenarnya.' : 'The AI claimed an action that did not happen. I removed that claim; check the card and actual result.',
+      'claim_guard',
+    )
+    trace(turn, 'grounding', 'Unsupported completion claim removed', { claims: guarded.removed })
+  }
+  if (!next && guarded.removed.length) {
+    const latest = proposals.at(-1)
+    if (latest?.status === 'pending') {
+      next = lang === 'zh' ? '我已经准备好了。请查看下面的卡片；你批准之前不会执行任何操作。' : lang === 'id' ? 'Sudah kusiapkan. Cek kartu di bawah; tidak ada yang terjadi sebelum kamu menyetujuinya.' : 'I’ve prepared that for you. Check the card below; nothing happens until you approve it.'
+    } else if (latest && (latest.status === 'denied' || latest.status === 'failed')) {
+      const reason = reasonIn(latest.error ?? latest.decision.reasons[0], latest.decision.ruleIds, lang)
+      next = lang === 'zh' ? `我没能完成这个操作。${reason ?? '它被安全规则阻止了'}。` : lang === 'id' ? `Aku tidak bisa menyelesaikan tindakan itu. ${reason ?? 'Aturan keamanan memblokirnya'}.` : `I couldn’t complete that action. ${reason ?? 'The security rules blocked it.'}`
+    } else next = offlineSummary(host, turn, reads)
+  }
+  if (!waiting.length || /approv|card|confirm|PIN|批准|卡片|setuju|kartu/i.test(next)) return next
+  return lang === 'zh' ? `${next} 你在卡片上批准之前，不会执行任何操作。` : lang === 'id' ? `${next} Tidak ada yang terjadi sebelum kamu menyetujuinya di kartu.` : `${next} Nothing happens until you approve it on the card.`
 }
 
 /** A number-safe reply built from this turn's tool results (closest intent), or an honest empty-reply prompt. */
