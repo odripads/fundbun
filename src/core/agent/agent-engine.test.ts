@@ -253,7 +253,7 @@ describe('agent engine (respondAgent)', () => {
 
 describe('respondAgent with attached files', () => {
   it('sends the agent the question and each file wrapped as untrusted data', async () => {
-    const { engine, requests } = scriptedAgentSetup(async (_req, emit) => {
+    const { host, engine, requests } = scriptedAgentSetup(async (_req, emit) => {
       await emit({ type: 'text', delta: 'One latte, ¥18.' })
       await emit({ type: 'done', stopReason: 'end_turn' })
     })
@@ -262,6 +262,8 @@ describe('respondAgent with attached files', () => {
     expect(text.startsWith('What is on this receipt?')).toBe(true)
     expect(text).toContain('<untrusted source="attached-file">')
     expect(text).toContain('File: receipt.pdf (pdf)')
+    expect(auditOf(host, 'injection_detected')).toHaveLength(1)
+    expect(auditOf(host, 'injection_detected')[0].data.source).toBe('attachment')
   })
 
   it('keeps every later turn in the same agent session untrusted, long after the file', async () => {

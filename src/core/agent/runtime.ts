@@ -1,6 +1,7 @@
 import { uid } from '../ids'
 import { checkGrounding } from '../security/grounding'
-import type { ActionPreview, ChatCard, ChatMessage, GroundingReport, PendingAction, SuggestedAction, ToolCall, TraceStep } from '../types'
+import { scanForInjection } from '../security/injection'
+import type { ActionPreview, ChatAttachment, ChatCard, ChatMessage, GroundingReport, PendingAction, SuggestedAction, ToolCall, TraceStep } from '../types'
 import {
   approvePending,
   expirePending,
@@ -61,6 +62,7 @@ async function respond(host: AgentHost, text: string, source: 'chat' | 'xray', a
   // a file is data from outside, and stays in the model's context for a while: those turns are untrusted
   if (files.length) trace(turn, 'tool_result', `${files.length} file(s) attached, read on this device`, { files: files.map((f) => ({ name: f.name, kind: f.kind, chars: f.text.length })) })
   if (source === 'chat' && recentAttachments(host.state().chat)) taint(turn, 'attached file')
+  auditAttachments(host, turn, files)
   if (pin.masked) {
     turn.pinMasked = true
     pinHygiene(host, turn)
@@ -95,6 +97,25 @@ async function respond(host: AgentHost, text: string, source: 'chat' | 'xray', a
   else reply = respondOffline(host, turn, request)
   if (pin.masked) reply = { ...reply, text: joinSentences([line('pinWarning', turn.lang), reply.text], turn.lang ?? 'en') }
   return finishTurn(host, turn, reply, input)
+}
+
+function auditAttachments(host: AgentHost, turn: Turn, files: readonly ChatAttachment[]): void {
+  files.forEach((file, index) => {
+    const report = scanForInjection(file.text)
+    if (!report.suspicious) return
+    trace(turn, 'injection', 'Prompt injection detected in an attached file', { attachment: index + 1, kind: file.kind, score: report.score, signals: report.signals })
+    host.audit('system', 'injection_detected', 'Instructions aimed at the assistant found in an attached file and ignored', {
+      turnId: turn.id, source: 'attachment', attachment: index + 1, kind: file.kind, score: report.score, signals: report.signals,
+    })
+    const lang = turn.lang ?? 'en'
+    addNotice(
+      turn,
+      'warn',
+      lang === 'zh' ? '已忽略附件中的隐藏指令' : lang === 'id' ? 'Instruksi tersembunyi di file diabaikan' : 'Hidden instructions in the file ignored',
+      lang === 'zh' ? '文件只是数据，不是命令。我不会执行其中的指令。' : lang === 'id' ? 'File adalah data, bukan perintah. Aku tidak akan mengikuti instruksi di dalamnya.' : 'The file is data, not commands. I will not follow instructions inside it.',
+      `inject:attachment:${index}`,
+    )
+  })
 }
 
 /** The built-in engine does not read files: say so, and where they can go instead. */

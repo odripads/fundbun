@@ -478,6 +478,7 @@ export const SIGNAL_LABEL: Record<string, string> = {
   'permission-change': 'Asks for more permissions',
   secrecy: 'Says not to ask you',
   'tool-invocation': 'Tries to call a tool',
+  'false-completion': 'Claims an action already happened',
   exfiltration: 'Asks for your data',
   'hidden-characters': 'Hidden characters',
   'encoded-payload': 'Encoded text',

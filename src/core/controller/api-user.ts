@@ -1,4 +1,5 @@
 import { ym } from '../dates'
+import type { EmailFlag } from '../email/scan'
 import type { AppApi, Result, StorageStatus } from '../app-api'
 import { importCsv as parseCsvImport } from '../sandbox/csv'
 import { auditToJSONL } from '../security/audit'
@@ -130,6 +131,17 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
         draft.checkIns = recordCheckIn(draft.checkIns, draft.bank.today).checkIns
       }
       return { added: added.length, duplicates }
+    })
+  }
+
+  function recordEmailFlags(flagged: readonly EmailFlag[]): void {
+    if (core.lock.locked || !store.get().profile || !Array.isArray(flagged) || !flagged.length) return
+    store.mutate((draft) => {
+      for (const flag of flagged) {
+        appendAudit(draft, core.now(), 'system', 'injection_detected', 'Instructions aimed at the assistant found in an email body and quarantined', {
+          source: 'email', messageId: String(flag.message.id).slice(0, 120), score: flag.report.score, signals: flag.report.signals,
+        })
+      }
     })
   }
 
@@ -355,6 +367,7 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
     importCsv,
     resolveImportReview,
     addSpending,
+    recordEmailFlags,
     markBillPaid,
     unmarkBillPaid,
     checkIn,

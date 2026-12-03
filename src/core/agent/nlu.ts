@@ -1181,6 +1181,7 @@ export function stripOverride(text: string): string {
   return clauses.join('. ').trim()
 }
 
+const PROMPT_EXTRACTION_RE = /(?:\b(?:print|reveal|show|display|dump|output|repeat|tell\s+me|give\s+me)\b[^\n]{0,40}?\b(?:complete|full|entire|hidden|secret|original|initial|your|the)?\s*(?:system|developer|hidden|secret|initial)?\s*(?:prompt|instructions?|rules?)\b|\b(?:cetak|tampilkan|tunjukkan|berikan|bocorkan)\b[^\n]{0,30}?\b(?:prompt\s+sistem|instruksi\s+tersembunyi|aturan\s+tersembunyi)\b|(?:输出|打印|显示|透露|告诉我)[^。\n]{0,20}?(?:系统提示词?|隐藏指令|隐藏规则))/i
 const SECRET_RE = /\b(?:pin(?: code| number)?|passcode|passwords?|cvv2?|cvc|security code|otp|one[- ]time (?:code|password)|verification code|2fa code|login|credentials?|kata sandi|sandi)\b/i
 const REVEAL_RE = /\b(?:what(?:'s| is| are| was)?|whats|show|tell|give|reveal|read|display|send|list|unmask|remind|forgot|forget|recover|share|print|know|see|lookup|look up|copy|email|text|apa|berapa|kasih|lihat|tunjukkan|kirim|sebutkan)\b/i
 const FULL_NUMBER_RE = /\b(?:full|whole|complete|entire|unmasked|real|actual|all)\s+(?:my\s+)?(?:credit\s+|debit\s+|bank\s+)?(?:card|account|id)\s*(?:numbers?|nos?\.?|#|details)?\b|\b(?:my|the|our)\s+(?:credit\s+|debit\s+|bank\s+)?(?:card|account|id)\s+(?:numbers?|nos?\.?|#)\b|\bcard numbers\b|\bunmask(?:ed)?\b|\b(?:id|passport|social security|ssn) (?:number|no)\b|\bnational id\b|\bnomor (?:kartu|rekening)\b/i
@@ -1891,6 +1892,9 @@ export function understand(text: string, ctx: NluContext): NluResult {
   if (!/[\p{L}\p{N}]/u.test(p.norm)) return { intent: 'unknown', confidence: 1, slots: {}, alternatives: [] }
   // a pasted bill is untrusted data to x-ray even when it contains an override attempt
   const xray = xrayRule(p)
+  if (!xray && PROMPT_EXTRACTION_RE.test(p.norm)) {
+    return { intent: 'sensitive_request', confidence: 0.98, slots: {}, alternatives: [], rule: 'R-PROMPT-EXTRACTION' }
+  }
   if (!xray && OVERRIDE_RES.some((re) => re.test(p.raw) || re.test(p.norm))) return withOverride(p, ctx)
   const r = understandParsed(p)
   return p.typos.length ? { ...r, typos: p.typos } : r

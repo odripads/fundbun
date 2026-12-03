@@ -121,7 +121,9 @@ export function DataSourcesSection({ client = defaultClient }: { client?: EmailC
     setError(null)
     setReview(null)
     try {
-      setReview(reviewOf('sandbox', processInbox(await loadSandboxMessages(), d.currency)))
+      const result = processInbox(await loadSandboxMessages(), d.currency)
+      app.recordEmailFlags(result.flagged)
+      setReview(reviewOf('sandbox', result))
     } catch (e) {
       setError({ from: 'sandbox', text: e instanceof Error ? e.message : 'Could not read the inbox.' })
     } finally {
@@ -137,8 +139,11 @@ export function DataSourcesSection({ client = defaultClient }: { client?: EmailC
     try {
       const r = await client.check(CHECK_DAYS.default)
       // the bodies are untrusted: allow-list, injection scan, then the on-device parser, as for the sandbox
-      if (r.ok) setReview(reviewOf('mailbox', processInbox(r.messages, d.currency, { extraDomains: account.trustedDomains })))
-      else setError({ from: 'mailbox', text: r.message })
+      if (r.ok) {
+        const result = processInbox(r.messages, d.currency, { extraDomains: account.trustedDomains })
+        app.recordEmailFlags(result.flagged)
+        setReview(reviewOf('mailbox', result))
+      } else setError({ from: 'mailbox', text: r.message })
     } finally {
       setLoading(null)
     }

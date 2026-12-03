@@ -1,3 +1,4 @@
+import type { EmailFlag } from './email/scan'
 import type { CheckInView } from './finance/checkin'
 import type { ManualSubscriptionInput } from './finance/subscriptions'
 import type {
@@ -310,6 +311,8 @@ export interface AppApi {
   resolveImportReview(id: string, accept: boolean): { ok: boolean }
   /** add parsed spending (from email or receipt) after the user confirms — dedupes against existing */
   addSpending(candidates: SpendingCandidate[]): { added: number; duplicates: number }
+  /** record quarantined email instructions when an inbox is read; no body text enters the audit */
+  recordEmailFlags(flagged: readonly EmailFlag[]): void
   /**
    * No bank connected: record that the user paid a bill in their own bank app. Closes the bill and puts the payment
    * on the ledger (a later statement row for it is counted once). FundBun pays nothing, so there is no PIN.
