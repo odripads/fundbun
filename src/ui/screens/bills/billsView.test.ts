@@ -465,6 +465,21 @@ describe('copy', () => {
     expect(importReviewCopy('unmatched_refund', 'zh').title).toBe('未匹配的退款：这笔对吗？')
   })
 
+  it('explains duplicate, amount and paid-row reviews in all three languages', () => {
+    for (const reason of ['near_duplicate', 'amount_mismatch', 'paid_unmatched'] as const) {
+      for (const lang of ['en', 'id', 'zh'] as const) {
+        const copy = importReviewCopy(reason, lang)
+        expect(copy.title.length).toBeGreaterThan(0)
+        expect(copy.body.length).toBeGreaterThan(0)
+        expect(copy.accept.length).toBeGreaterThan(0)
+        expect(copy.ignore.length).toBeGreaterThan(0)
+      }
+    }
+    expect(importReviewCopy('near_duplicate', 'en').title).toBe('Possible duplicate: count it?')
+    expect(importReviewCopy('amount_mismatch', 'id').title).toBe('Jumlahnya berbeda dari catatan yang ada')
+    expect(importReviewCopy('paid_unmatched', 'zh').accept).toBe('仍然计入')
+  })
+
   it('summarises a CSV import for the toast', () => {
     expect(importSummary('a.csv', { added: 12, skipped: 0, errors: [] })).toMatchObject({ title: 'Added 12 transactions', tone: 'success' })
     expect(importSummary('a.csv', { added: 1, skipped: 2, errors: ['Row 3: bad'] })).toMatchObject({

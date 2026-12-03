@@ -55,6 +55,38 @@ function hasMatchingPurchase(refund: Transaction, txns: readonly Transaction[]):
   return Boolean(merchant) && txns.some((t) => t.amount < 0 && -t.amount >= refund.amount && t.date <= refund.date && t.currency === refund.currency && merchantRoot(t.merchant) === merchant)
 }
 
+export function similarMerchant(a: string, b: string): boolean {
+  const left = merchantRoot(a)
+  const right = merchantRoot(b)
+  if (!left || !right) return false
+  if (left === right || left.includes(right) || right.includes(left)) return true
+  const aTokens = new Set(left.split(' '))
+  const bTokens = new Set(right.split(' '))
+  const shared = [...aTokens].filter((token) => bTokens.has(token)).length
+  return shared >= 2 && shared / Math.min(aTokens.size, bTokens.size) >= 0.6
+}
+
+const PAID_ROW_RE = /(?:\b(?:bill|invoice|payment)\b[^.!?\n]*\b(?:paid|settled)\b|\bpaid\s+in\s+full\b|\b(?:dibayar|lunas)\b|已支付|已缴|已结清)/i
+
+function reviewReason(draft: AppState, t: Transaction): ImportReviewItem['reason'] | undefined {
+  if (!FILE_ID_RE.test(t.id) || t.amount >= 0) return undefined
+  if (PAID_ROW_RE.test(`${t.description} ${t.memo ?? ''}`)) {
+    const period = /20\d{2}-\d{2}/.exec(`${t.description} ${t.memo ?? ''}`)?.[0]
+    const matches = draft.bank.bills.filter((b) => b.amountDue === -t.amount && similarMerchant(b.name, t.merchant) && (!period || b.period === period))
+    if (!matches.some((b) => b.status === 'paid')) return 'paid_unmatched'
+    return undefined
+  }
+  for (const existing of draft.bank.transactions) {
+    if (existing.amount >= 0 || existing.currency !== t.currency) continue
+    if (ORDER_ID_RE.test(t.id) && ORDER_ID_RE.test(existing.id) && t.id !== existing.id) continue
+    if (!similarMerchant(t.merchant, existing.merchant)) continue
+    const gap = Math.abs(diffDays(t.date, existing.date))
+    if (t.date === existing.date && t.amount !== existing.amount) return 'amount_mismatch'
+    if (t.amount === existing.amount && gap <= RECONCILE_WINDOW_DAYS) return 'near_duplicate'
+  }
+  return undefined
+}
+
 /**
  * Merge new transactions into the ledger without counting anything twice. People keep several accounts, export
  * overlapping files and also type purchases in as they remember them, so a row is judged in this order:
@@ -67,9 +99,11 @@ function hasMatchingPurchase(refund: Transaction, txns: readonly Transaction[]):
  *    skips every row while two identical coffees in a new file both land.
  * 4. A statement row whose amount equals a hand-entered purchase within RECONCILE_WINDOW_DAYS days (the shop is
  *    usually worded differently): the same purchase, kept once in the user's own words. Nearest date wins.
- * 5. Otherwise it is new.
+ * 5. A similar statement merchant with the same amount within two days, another amount on the same day, or a paid
+ *    row that does not match a paid bank bill is held for review instead of counted.
+ * 6. Otherwise it is new.
  *
- * Known limit: two statement files that describe the same purchase with different shop names (a WeChat Pay export
+ * Known limit: two statement files that describe the same purchase with dissimilar shop names (a WeChat Pay export
  * and the bank card that funded it) cannot be told apart from two purchases, so both are kept.
  */
 export function mergeTransactions(draft: AppState, incoming: Transaction[]): MergeResult {
@@ -135,6 +169,11 @@ export function mergeTransactions(draft: AppState, incoming: Transaction[]): Mer
     }
     if (isRefund(t) && !hasMatchingPurchase(t, [...ledger, ...added])) {
       review.push({ id: `review_${t.id}`, transaction: t, reason: 'unmatched_refund' })
+      continue
+    }
+    const reason = reviewReason(draft, t)
+    if (reason) {
+      review.push({ id: `review_${t.id}`, transaction: t, reason })
       continue
     }
     const txn = ids.has(t.id) ? { ...t, id: uid('txn') } : t
