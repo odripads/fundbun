@@ -26,7 +26,8 @@ resulting app or integration was launched and tested.
   Mac with keys from an earlier FundBun is asked once. The dashboard check is therefore not recorded for this build.
   Windows and Linux: checksums only, no launch test. `desktop/release/` (stale 28 Nov builds) was deleted for disk space.
 - Kalcer copy: `npm run sync:fundbun` → `~/kalcer-website` commit `3188c82`, pushed; `verify:pwa:kalcer` passed. It goes
-  live only when Odri presses Publish in Lovable.
+  live only when Odri presses Publish in Lovable. Odri published it on 3 Dec; the live `/fundbun/app/` serves
+  `engine-DAPKlipP.js`, `index-aVgl1wAI.js` and `sw.js` byte-identical to `3188c82` (sha256 checked).
 - Rough edges fixed (`d9e2a3e`): "Set aside some money for Chengdu" opens the goal card; "Luckin Coffee 18" opens a
   filled purchase card (rule `R-LOG-QUICK`), and on an open purchase card a trailing number is the price; a new card
   closes the older open one and a message that does not touch the open card no longer shows it again; pot and bill
