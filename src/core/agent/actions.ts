@@ -44,6 +44,8 @@ export interface GateOptions {
   planStep?: { planId: string; stepId: string }
   /** attach the tool's result cards to the turn (default true) */
   cards?: boolean
+  /** never run straight away: an 'allow' becomes 'confirm' (a task card an AI filled) */
+  atLeastConfirm?: boolean
 }
 
 export type GateStatus = 'done' | 'pending' | 'denied' | 'failed'
@@ -135,6 +137,15 @@ function llmGuard(call: ToolCall, decision: PolicyDecision): PolicyDecision {
   }
 }
 
+function aiDraftConfirm(decision: PolicyDecision, turn: Turn): PolicyDecision {
+  const reason = turn.lang === 'zh'
+    ? '这张卡片的内容由 AI 填写，所以由你亲自确认。'
+    : turn.lang === 'id'
+      ? 'Isi kartu ini diisi oleh AI, jadi kamu yang menyetujuinya.'
+      : 'An AI filled in this card, so you approve it yourself.'
+  return { ...decision, decision: 'confirm', reasons: [reason, ...decision.reasons], ruleIds: ['P-AI-DRAFT', ...decision.ruleIds] }
+}
+
 /** The stricter of two decisions (approval re-checks against the state at approval time). */
 function stricter(a: PolicyDecision, b: PolicyDecision): PolicyDecision {
   const rank: Record<Decision, number> = { allow: 0, confirm: 1, step_up: 2, deny: 3 }
@@ -178,7 +189,8 @@ export function runGated(host: AgentHost, turn: Turn, call: ToolCall, opts: Gate
   const twin = tier >= 1 && tier <= 3 && !opts.planStep ? waitingTwin(state, call, host.now()) : undefined
   if (twin) return reuseTwin(host, turn, call, twin)
   const gated = llmGuard(call, evaluatePolicy(call, policyContext(host, state, turn.tainted, undefined, turn.id)))
-  const decision = guardRequest(call, turn, host, gated)
+  const guarded = guardRequest(call, turn, host, gated)
+  const decision = opts.atLeastConfirm && tier >= 1 && guarded.decision === 'allow' ? aiDraftConfirm(guarded, turn) : guarded
   trace(turn, 'tool_call', `${call.proposedBy} → ${call.tool}`, { callId: call.id, tool: call.tool, args: summarizeArgs(call.args), proposedBy: call.proposedBy })
   return tier === 0 ? runRead(host, turn, call, decision, opts) : runAction(host, turn, call, decision, opts)
 }

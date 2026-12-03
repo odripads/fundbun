@@ -63,6 +63,8 @@ function requestMatches(call: ToolCall, nlu: NluResult, host: AgentHost): boolea
       return left.includes(right) || right.includes(left)
     }
     default:
-      return true
+      // the rest are tier 1 changes the user can undo (a purchase log, a reminder, a daily amount); any tool added
+      // later that moves money or cannot be undone needs its own case above, and until then is never waved through
+      return TOOL_SPECS[call.tool].tier <= 1
   }
 }

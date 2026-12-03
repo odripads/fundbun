@@ -9,7 +9,7 @@ import type { AgentHost } from './host'
 import { replyLang, type Lang } from './lang'
 import { normalizeText, understand } from './nlu'
 import { addMinutes, findBill, findDream, isAfter, money, nluContextOf, summarizeArgs } from './support'
-import { addCard, addSource, startTurn, trace, type Turn } from './turn'
+import { addCard, addSource, startTurn, taint, trace, type Turn } from './turn'
 import { categoryName, joinList } from './voice-i18n'
 
 export const TASK_DRAFT_TTL_MIN = 10
@@ -141,6 +141,7 @@ export function createTaskDraft(host: AgentHost, turn: Turn, input: DraftInput):
     id: uid('td'), tool: input.tool, intent: input.intent, args, proposedBy: input.proposedBy, lang: input.lang,
     createdAt: now, updatedAt: now, expiresAt: addMinutes(now, TASK_DRAFT_TTL_MIN),
     status: 'filling', changedFields: [], keptFields: Object.keys(args),
+    ...(turn.tainted ? { tainted: true } : {}),
   }
   draft.status = missingDraftFields(draft).length ? 'filling' : 'ready'
   host.mutate((state) => {
@@ -361,7 +362,7 @@ export function editTaskDraft(host: AgentHost, id: string, patch: Record<string,
   return updateDraft(host, existing, patch)
 }
 
-function updateDraft(host: AgentHost, existing: TaskDraft, patch: Record<string, unknown>): { ok: boolean; error?: string } {
+function updateDraft(host: AgentHost, existing: TaskDraft, patch: Record<string, unknown>, tainted = false): { ok: boolean; error?: string } {
   const entries = Object.entries(patch)
   const changedFields = entries.filter(([key, value]) => existing.args[key] !== value).map(([key]) => key)
   const keptFields = Object.keys(existing.args).filter((key) => !changedFields.includes(key) && present(patch[key] ?? existing.args[key]))
@@ -380,6 +381,7 @@ function updateDraft(host: AgentHost, existing: TaskDraft, patch: Record<string,
     draft.updatedAt = now
     draft.expiresAt = addMinutes(now, TASK_DRAFT_TTL_MIN)
     draft.status = missingDraftFields(draft).length ? 'filling' : 'ready'
+    if (tainted) draft.tainted = true
     host.audit(draft.proposedBy === 'llm' ? 'agent' : 'user', 'user_action', `Task draft updated: ${taskDraftTitle(draft)}`, {
       type: 'task_draft', draftId: draft.id, tool: draft.tool, changedFields: draft.changedFields, keptFields: draft.keptFields, status: draft.status,
     })
@@ -432,7 +434,7 @@ export function respondToTaskDraft(host: AgentHost, turn: Turn, text: string): D
   // nothing for this card: the message goes on as a new request, and the card is not shown again beside it
   if (!Object.keys(patch).length) return null
   addCard(turn, { type: 'task_draft', draftId: existing.id })
-  const result = updateDraft(host, existing, patch)
+  const result = updateDraft(host, existing, patch, turn.tainted)
   if (!result.ok) return { text: result.error ?? 'That draft could not be changed.', intent: existing.intent, suggestions: [] }
   const draft = host.state().taskDrafts.find((d) => d.id === existing.id)
   if (!draft) return null
@@ -474,9 +476,12 @@ export function reviewTaskDraft(host: AgentHost, id: string): ReviewDraftResult 
   if (missing.length) return { ok: false, error: `Still needed: ${missing.join(', ')}.` }
   const turn = startTurn(host, 'ui')
   turn.lang = draft.lang
+  // Review is a fresh turn, so the outside-text flag of the conversation that filled the card is carried over
+  if (draft.tainted) taint(turn, 'The card was filled in a conversation that included outside text')
   addSource(turn, draft.args)
   const call = newCall(draft.tool, draft.args, draft.proposedBy, turn, taskDraftTitle(draft))
-  const gate = runGated(host, turn, call)
+  // a card an AI filled is never run by Review alone: the user approves the final action on its own card
+  const gate = runGated(host, turn, call, draft.proposedBy === 'llm' ? { atLeastConfirm: true } : {})
   const pendingId = gate.pending?.id
   host.mutate((state) => {
     const target = state.taskDrafts.find((d) => d.id === id)

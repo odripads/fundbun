@@ -3,6 +3,8 @@ import { fakeHost, lastToolResult, llmText, llmTool, scriptedLlm } from '../../.
 import { LlmError } from './llm'
 import { MAX_ROUNDS, buildHistory, wrapUserText } from './llm-engine'
 import { createAgentEngine } from './runtime'
+import { createTaskDraft, reviewTaskDraft } from './task-drafts'
+import { startTurn, taint } from './turn'
 
 function setup(steps: Parameters<typeof scriptedLlm>[0], persona: 'mei' | 'arif' = 'mei') {
   const host = fakeHost({ persona })
@@ -189,6 +191,31 @@ describe('LLM engine: tool loop', () => {
     expect(updated.text).toContain('Amount: ¥300')
     expect(updated.text).toContain('Goal: Weekend in Chengdu')
     expect(host.state().taskDrafts[0]).toMatchObject({ id: card?.draftId, status: 'ready', args: { amount: 30_000, goalId: 'dream_chengdu' } })
+  })
+
+  it('an AI-filled card never runs on Review alone, even for a change the user can undo (P-AI-DRAFT)', async () => {
+    const { host, engine } = setup([llmTool('set_daily_plan', {}), llmText('Which daily amount?')])
+    const msg = await engine.respond('could you sort out a per-day spending number for me')
+    expect(msg.engine).toBe('llm')
+    const id = msg.cards?.find((c) => c.type === 'task_draft')?.draftId
+    expect(id).toBeTruthy()
+    await engine.respond('make it 80')
+    const reviewed = reviewTaskDraft(host, id!)
+    expect(reviewed.ok).toBe(true)
+    expect(reviewed.gate?.decision).toMatchObject({ decision: 'confirm', ruleIds: expect.arrayContaining(['P-AI-DRAFT']) })
+    expect(host.state().pending.find((p) => p.id === reviewed.pendingId)?.status).toBe('pending')
+    expect(host.state().dailyPlan).toBeUndefined()
+  })
+
+  it('a card filled after reading outside text keeps that flag at Review (P-TAINT)', () => {
+    const host = fakeHost({ persona: 'mei' })
+    const turn = startTurn(host, 'chat')
+    taint(turn, 'test: an email was read in this turn')
+    const draft = createTaskDraft(host, turn, { tool: 'set_daily_plan', intent: 'help', args: { amount: 8000 }, proposedBy: 'offline', lang: 'en' })
+    expect(host.state().taskDrafts.find((d) => d.id === draft.id)?.tainted).toBe(true)
+    const reviewed = reviewTaskDraft(host, draft.id)
+    expect(reviewed.gate?.decision).toMatchObject({ decision: 'confirm', tainted: true, ruleIds: expect.arrayContaining(['P-TAINT']) })
+    expect(host.state().dailyPlan).toBeUndefined()
   })
 
   it('lets checking the user\'s own email for receipts reach a connected AI and propose log_spending (T5)', async () => {

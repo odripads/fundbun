@@ -1107,6 +1107,8 @@ export interface TaskDraft {
   keptFields: string[]
   /** the gated action created by Review */
   pendingId?: string
+  /** started or changed in a conversation that included outside text (a file, email or pasted bill); Review keeps it */
+  tainted?: boolean
 }
 
 /** Dialogue state for clarification / correction across turns. */
