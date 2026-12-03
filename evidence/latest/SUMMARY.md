@@ -94,7 +94,7 @@ FinTechathon 2026 · International AI Track · Topic A (personal-finance agent).
 
 ```text
 node            v26.13.0 (darwin-arm64)
-git commit      b007b4dc6ba0 (+ uncommitted changes)
+git commit      dd55180445d4
 seed            20261020 (sandbox generator + evidence ids)
 sandbox date    2026-10-22 (personas mei / arif)
 clock           2026-10-22T10:00:00+08:00 fixed, +1 s per step
