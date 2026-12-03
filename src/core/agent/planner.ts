@@ -515,6 +515,7 @@ export function cancelActivePlans(host: AgentHost, reason: string): { plans: num
         if (step.status === 'waiting' || step.status === 'running') {
           step.status = 'skipped'
           step.resultSummary = reason
+          step.updatedAt = host.now()
           skipped++
         }
         if (step.status === 'needs_approval' && step.pendingId) {
@@ -526,10 +527,12 @@ export function cancelActivePlans(host: AgentHost, reason: string): { plans: num
           }
           step.status = 'skipped'
           step.resultSummary = reason
+          step.updatedAt = host.now()
           skipped++
         }
       }
       plan.status = 'cancelled'
+      plan.updatedAt = host.now()
       host.audit('user', 'user_action', `Plan cancelled: ${plan.goal}`, { planId: plan.id, reason })
     }
   })
@@ -549,7 +552,8 @@ class PlanRunner {
     this.host.mutate((draft) => {
       const plan = draft.plans.find((p) => p.id === this.planId)
       if (!plan) return
-      plan.steps.push({ id, tool: spec.tool, args: spec.args, dependsOn: spec.dependsOn, label: spec.label, status: 'waiting' })
+      plan.steps.push({ id, tool: spec.tool, args: spec.args, dependsOn: spec.dependsOn, label: spec.label, status: 'waiting', updatedAt: this.turn.ts })
+      plan.updatedAt = this.turn.ts
       refreshPlan(plan)
     })
     return id
@@ -563,13 +567,20 @@ class PlanRunner {
     if (blockedBy.length) {
       this.host.mutate((draft) => {
         const s = draft.plans.find((p) => p.id === this.planId)?.steps.find((x) => x.id === stepId)
-        if (s) Object.assign(s, { status: 'skipped', resultSummary: `Skipped: ${blockedBy.join(', ')} did not finish` })
+        if (s) Object.assign(s, { status: 'skipped', resultSummary: `Skipped: ${blockedBy.join(', ')} did not finish`, updatedAt: this.host.now() })
+        const current = draft.plans.find((p) => p.id === this.planId)
+        if (current) current.updatedAt = this.host.now()
       })
       return undefined
     }
     this.host.mutate((draft) => {
       const s = draft.plans.find((p) => p.id === this.planId)?.steps.find((x) => x.id === stepId)
-      if (s) s.status = 'running'
+      if (s) {
+        s.status = 'running'
+        s.updatedAt = this.host.now()
+      }
+      const current = draft.plans.find((p) => p.id === this.planId)
+      if (current) current.updatedAt = this.host.now()
     })
     const call = newCall(step.tool, step.args, 'offline', this.turn, step.label)
     const result = runGated(this.host, this.turn, call, { planStep: { planId: this.planId, stepId }, cards: false })
@@ -591,7 +602,7 @@ export function runRecoveryPlan(host: AgentHost, turn: Turn, opts: { goalId?: st
   const planId = uid('plan')
   const title = goal ? `Save faster for ${goal.name}` : `Get ${monthLabel(ym(state.bank.today))} back on track`
   host.mutate((draft) => {
-    draft.plans.push({ id: planId, goal: title, createdAt: host.now(), status: 'running', steps: [] })
+    draft.plans.push({ id: planId, goal: title, createdAt: host.now(), updatedAt: host.now(), status: 'running', steps: [] })
     host.audit('agent', 'user_action', `Plan started: ${title}`, { planId })
   })
   trace(turn, 'intent', `Task plan: ${title}`, { planId })

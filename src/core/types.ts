@@ -1017,6 +1017,8 @@ export interface PlanStep {
   resultSummary?: string
   /** when the step produced a PendingAction */
   pendingId?: string
+  /** latest status or argument change; used to mark steps changed in the current turn */
+  updatedAt?: ISODateTime
 }
 
 /**
@@ -1027,6 +1029,8 @@ export interface TaskPlan {
   id: string
   goal: string
   createdAt: ISODateTime
+  /** matches updatedAt on the steps changed in the latest turn */
+  updatedAt?: ISODateTime
   status: 'running' | 'awaiting_user' | 'done' | 'cancelled' | 'failed'
   steps: PlanStep[]
 }

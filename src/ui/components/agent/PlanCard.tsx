@@ -37,12 +37,14 @@ export function PlanCard({ planId, onStop }: PlanCardProps) {
   const meta = PLAN_META[plan.status]
   const live = planIsLive(plan)
   const numberOf = new Map(graph.nodes.map((n) => [n.step.id, n.n]))
+  const current = graph.nodes.find((n) => n.step.status === 'needs_approval' || n.step.status === 'running') ?? graph.nodes[graph.nodes.length - 1]
+  const changed = plan.updatedAt ? plan.steps.filter((s) => s.updatedAt === plan.updatedAt) : []
   return (
     <Card as="section" padding="none" className={styles.plan} data-status={plan.status} aria-labelledby={titleId}>
       <header className={styles.head}>
         <span className={styles.headIcon} aria-hidden="true"><Route /></span>
         <div className={styles.headText}>
-          <p className={styles.eyebrow}>Task plan · {plan.steps.length} steps</p>
+          <p className={styles.eyebrow}>Task plan · {plan.steps.length} steps · step {current?.n ?? 0} of {plan.steps.length}</p>
           <h3 id={titleId} className={styles.title}>{plan.goal}</h3>
         </div>
       </header>
@@ -55,6 +57,7 @@ export function PlanCard({ planId, onStop }: PlanCardProps) {
         <span className={styles.count}>
           {progress.done} of {progress.total} done{progress.waiting ? ` · ${progress.waiting} waiting for you` : ''}
         </span>
+        {changed.length ? <span className={styles.changedSummary}>{changed.length} step{changed.length === 1 ? '' : 's'} updated this turn</span> : null}
       </div>
       <div className={styles.track} aria-hidden="true">
         <span style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
@@ -66,7 +69,9 @@ export function PlanCard({ planId, onStop }: PlanCardProps) {
         {graph.nodes.map((node) => {
           const { step } = node
           const sm = STEP_META[step.status]
-          const tier = TOOL_SPECS[step.tool as ToolName]?.tier
+          const toolSpec = TOOL_SPECS[step.tool as ToolName]
+          const tier = toolSpec?.tier
+          const isChanged = plan.updatedAt !== undefined && step.updatedAt === plan.updatedAt
           const deps = step.dependsOn.map((d) => numberOf.get(d)).filter((n): n is number => n !== undefined)
           const parallel = (graph.stages[node.level]?.length ?? 1) > 1
           const action = step.pendingId && !isReadStep(step)
@@ -85,7 +90,9 @@ export function PlanCard({ planId, onStop }: PlanCardProps) {
                   {tier !== undefined ? <TierBadge tier={tier} size="sm" showLabel={false} /> : null}
                   {deps.length ? <span>after {deps.map((n) => `#${n}`).join(', ')}</span> : <span>first</span>}
                   {parallel ? <span className={styles.parallel}>in parallel</span> : null}
+                  {isChanged ? <span className={styles.changed}>Updated this turn</span> : null}
                 </p>
+                {toolSpec ? <p className={styles.allowed} title={`This step can only call ${toolSpec.label}.`}>Allowed tool: {toolSpec.label}</p> : null}
                 {step.resultSummary && !action ? <p className={styles.result}>{step.resultSummary}</p> : null}
                 {action ? (
                   <ActionCard pendingId={step.pendingId!} variant={step.status === 'needs_approval' ? 'card' : 'receipt'} className={styles.embedded} />

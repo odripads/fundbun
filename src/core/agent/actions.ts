@@ -252,7 +252,7 @@ function runAction(host: AgentHost, turn: Turn, call: ToolCall, decision: Policy
       settle(host, pending, run, draft)
     }
     draft.pending.push(structuredClone(pending))
-    if (opts.planStep) setStep(draft, opts.planStep, stepStatusFor(pending.status), pending.status === 'executed' ? run?.outcome.summary : pending.error, pending.id)
+    if (opts.planStep) setStep(draft, opts.planStep, stepStatusFor(pending.status), pending.status === 'executed' ? run?.outcome.summary : pending.error, pending.id, host.now())
   })
   traceDecision(turn, call, decision, pending.id)
   turn.proposals.push(pending.id)
@@ -329,18 +329,22 @@ function stepStatusFor(status: PendingStatus): PlanStepStatus {
   }
 }
 
-export function setStep(draft: AppState, ref: { planId: string; stepId: string }, status: PlanStepStatus, summary?: string, pendingId?: string): void {
+export function setStep(draft: AppState, ref: { planId: string; stepId: string }, status: PlanStepStatus, summary?: string, pendingId?: string, now?: string): void {
   const plan = draft.plans.find((p) => p.id === ref.planId)
   const step = plan?.steps.find((s) => s.id === ref.stepId)
   if (!plan || !step) return
   step.status = status
   if (summary) step.resultSummary = summary
   if (pendingId) step.pendingId = pendingId
+  if (now) {
+    step.updatedAt = now
+    plan.updatedAt = now
+  }
   refreshPlan(plan)
 }
 
 function updateStep(host: AgentHost, ref: { planId: string; stepId: string }, status: PlanStepStatus, summary?: string): void {
-  host.mutate((draft) => setStep(draft, ref, status, summary))
+  host.mutate((draft) => setStep(draft, ref, status, summary, undefined, host.now()))
 }
 
 const TERMINAL: PlanStepStatus[] = ['done', 'skipped', 'failed', 'blocked']
@@ -353,12 +357,16 @@ export function refreshPlan(plan: TaskPlan): void {
 }
 
 /** Keep the plan step that produced a pending action in sync with it. */
-export function syncPlanForPending(draft: AppState, pendingId: string, status: PendingStatus, summary?: string): void {
+export function syncPlanForPending(draft: AppState, pendingId: string, status: PendingStatus, summary?: string, now?: string): void {
   for (const plan of draft.plans) {
     const step = plan.steps.find((s) => s.pendingId === pendingId)
     if (!step) continue
     step.status = stepStatusFor(status)
     if (summary) step.resultSummary = summary
+    if (now) {
+      step.updatedAt = now
+      plan.updatedAt = now
+    }
     refreshPlan(plan)
   }
 }
@@ -411,7 +419,7 @@ function markPending(host: AgentHost, id: string, status: PendingStatus, error?:
     if (!p) return
     p.status = status
     if (error) p.error = error
-    syncPlanForPending(draft, id, status, error)
+    syncPlanForPending(draft, id, status, error, host.now())
   })
 }
 
@@ -438,7 +446,7 @@ export function approvePending(host: AgentHost, id: string, pin?: string): Appro
       target.status = 'denied'
       target.error = reason
       target.decision = fresh
-      syncPlanForPending(draft, id, 'denied', reason)
+      syncPlanForPending(draft, id, 'denied', reason, host.now())
       auditDecision(host, p.call, fresh, id)
       host.audit('policy', 'action_denied', `Blocked at approval: ${p.preview.title}`, { pendingId: id, tool: p.call.tool, ruleIds: fresh.ruleIds, atApproval: true })
     })
@@ -497,7 +505,7 @@ function executeApproved(host: AgentHost, draft: AppState, id: string, needsPin:
   const run = runTool(target.call, host)
   settle(host, target, run, draft)
   const settled = target.status as PendingStatus
-  syncPlanForPending(draft, id, settled, settled === 'executed' ? run.outcome.summary : target.error)
+  syncPlanForPending(draft, id, settled, settled === 'executed' ? run.outcome.summary : target.error, now)
   return { ok: run.outcome.ok, error: run.outcome.ok ? undefined : target.error, run, pinChecked: needsPin }
 }
 
@@ -507,7 +515,7 @@ export function rejectPending(host: AgentHost, id: string, reason = 'rejected'):
   host.mutate((draft) => {
     const target = draft.pending.find((x) => x.id === id) as PendingAction
     target.status = 'rejected'
-    syncPlanForPending(draft, id, 'rejected', reason === 'rejected' ? 'You said no' : reason)
+    syncPlanForPending(draft, id, 'rejected', reason === 'rejected' ? 'You said no' : reason, host.now())
     host.audit('user', 'action_rejected', `Rejected: ${p.preview.title}`, { pendingId: id, tool: p.call.tool, reason })
   })
   return true
@@ -525,7 +533,7 @@ export function undoPending(host: AgentHost, id: string): { ok: boolean; error?:
       applyUndo(result.undo as UndoRecord, draft, bank)
       const target = draft.pending.find((x) => x.id === id) as PendingAction
       target.status = 'undone'
-      syncPlanForPending(draft, id, 'undone', 'Undone by you')
+      syncPlanForPending(draft, id, 'undone', 'Undone by you', host.now())
       host.audit('user', 'action_undone', `Undone: ${p.preview.title}`, { pendingId: id, tool: p.call.tool, txnIds: result.txnIds })
     })
   } catch (e) {
@@ -542,7 +550,7 @@ export function expirePending(host: AgentHost): number {
     for (const s of stale) {
       const target = draft.pending.find((x) => x.id === s.id) as PendingAction
       target.status = 'expired'
-      syncPlanForPending(draft, s.id, 'expired', 'Expired')
+      syncPlanForPending(draft, s.id, 'expired', 'Expired', now)
       host.audit('system', 'action_rejected', `Expired: ${s.preview.title}`, { pendingId: s.id, tool: s.call.tool, reason: 'expired' })
     }
   })

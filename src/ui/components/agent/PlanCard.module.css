@@ -314,6 +314,33 @@
   color: var(--text-2);
 }
 
+.changedSummary {
+  flex-basis: 100%;
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: 620;
+}
+
+.changed {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 650;
+}
+
+.allowed {
+  display: inline-flex;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .result {
   margin-top: 4px;
   color: var(--text-2);

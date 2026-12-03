@@ -6,7 +6,7 @@ import type { ChatCard, SuggestedAction } from '../../../core/types'
 import { AppProvider, type EngineStatus } from '../../state'
 import { ToastProvider, ToastViewport } from '../ds'
 import { byText, changeValue, cleanup, click, flush, render } from '../ds/testing'
-import { ActionCard, ApprovalHost, ChatCardView, closeApproval, useProposeAction } from './index'
+import { ActionCard, ApprovalHost, ChatCardView, PlanCard, closeApproval, useProposeAction } from './index'
 
 const TEST_NOW = Date.parse('2026-10-22T10:00:00+08:00')
 
@@ -116,6 +116,20 @@ describe('ActionCard', () => {
   it('renders nothing for an unknown pending id', async () => {
     const { container } = await mount(demo(), h(ActionCard, { pendingId: 'pa_missing' }))
     expect(container.querySelector('article')).toBeNull()
+  })
+})
+
+describe('PlanCard', () => {
+  it('shows the current step, this turn’s changes and each step’s only allowed tool', async () => {
+    const app = demo()
+    await app.sendMessage('Help me get back on track')
+    const plan = app.getSnapshot().state.plans[0]
+    const { container } = await mount(app, h(PlanCard, { planId: plan.id }))
+    expect(container.textContent).toContain(`Task plan · ${plan.steps.length} steps · step`)
+    expect(container.textContent).toMatch(/updated this turn/)
+    expect(container.textContent).toContain('Allowed tool: Read month overview')
+    expect(container.querySelectorAll('[data-status]').length).toBeGreaterThan(0)
+    expect(container.textContent?.match(/Allowed tool:/g)).toHaveLength(plan.steps.length)
   })
 })
 
