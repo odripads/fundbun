@@ -248,7 +248,9 @@ describe('engine API', () => {
     await engine.respond('Cancel Youku')
     const id = pendingOf(host)[0].id
     expect((await engine.approve(id, '1357')).ok).toBe(false)
-    expect(await engine.approve(id, PIN)).toEqual({ ok: true })
+    expect(await engine.approve(id, PIN)).toMatchObject({ codeRequired: true })
+    const code = host.state().bank.confirmations?.[0].code
+    expect(await engine.approve(id, undefined, code)).toEqual({ ok: true })
     expect(host.state().chat.at(-1)?.text).toMatch(/Youku/)
     await engine.respond('Pay my electricity bill')
     const bill = pendingOf(host)[1].id
@@ -268,7 +270,9 @@ describe('engine API', () => {
     const plan = () => host.state().plans.find((p) => p.id === planId)!
     const cancel = plan().steps.find((s) => s.tool === 'cancel_subscription')!
     expect(plan().status).toBe('awaiting_user')
-    expect(await engine.approve(cancel.pendingId!, PIN)).toEqual({ ok: true })
+    expect(await engine.approve(cancel.pendingId!, PIN)).toMatchObject({ codeRequired: true })
+    const code = host.state().bank.confirmations?.[0].code
+    expect(await engine.approve(cancel.pendingId!, undefined, code)).toEqual({ ok: true })
     expect(plan().steps.find((s) => s.id === cancel.id)?.status).toBe('done')
     expect(plan().status).toBe('done')
     const cap = plan().steps.find((s) => s.tool === 'set_category_budget')!

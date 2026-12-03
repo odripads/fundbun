@@ -28,6 +28,27 @@
   color: var(--over-text);
 }
 
+.sms {
+  padding: var(--s-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+}
+
+.sms strong {
+  color: var(--text);
+}
+
+.sms code {
+  color: var(--accent-text);
+  font-size: var(--fs-lg);
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
 .error {
   color: var(--over-text);
   font-size: var(--fs-sm);

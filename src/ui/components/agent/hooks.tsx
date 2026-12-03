@@ -62,9 +62,11 @@ export interface ApprovalFlowOptions {
 }
 
 export interface ApprovalFlow {
-  approve: (pin?: string) => Promise<boolean>
+  approve: (pin?: string, bankCode?: string) => Promise<boolean>
   reject: () => void
   busy: boolean
+  /** the PIN passed and this demo-bank action now needs its one-time code */
+  codeRequired: boolean
   /** the last refusal while the action is still pending (e.g. a wrong PIN) */
   error: string | null
   /** bumps on every new error so the PIN pad shakes even when the text repeats */
@@ -79,6 +81,7 @@ export function useApprovalFlow(pendingId: string | null, onSettled?: (ok: boole
   const app = useApp()
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const [codeRequired, setCodeRequired] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [errorKey, setErrorKey] = useState(0)
   const inFlight = useRef(false)
@@ -88,18 +91,26 @@ export function useApprovalFlow(pendingId: string | null, onSettled?: (ok: boole
 
   useEffect(() => {
     setError(null)
+    setCodeRequired(false)
   }, [pendingId])
 
   const find = useCallback((id: string) => app.getSnapshot().state.pending.find((x) => x.id === id), [app])
 
-  const approve = useCallback(async (pin?: string) => {
+  const approve = useCallback(async (pin?: string, bankCode?: string) => {
     if (!pendingId || inFlight.current) return false
     inFlight.current = true
     setBusy(true)
     try {
-      const r = await app.approveAction(pendingId, pin)
+      const r = await app.approveAction(pendingId, pin, bankCode)
       const after = find(pendingId)
+      if (r.codeRequired) {
+        setCodeRequired(true)
+        setError(r.error ?? null)
+        if (r.error) setErrorKey((k) => k + 1)
+        return false
+      }
       if (r.ok) {
+        setCodeRequired(false)
         setError(null)
         if (after && toastOnSuccess) announceExecuted(app, toast, after)
         settled.current?.(true)
@@ -125,5 +136,5 @@ export function useApprovalFlow(pendingId: string | null, onSettled?: (ok: boole
     settled.current?.(false)
   }, [app, pendingId])
 
-  return { approve, reject, busy, error, errorKey }
+  return { approve, reject, busy, codeRequired, error, errorKey }
 }

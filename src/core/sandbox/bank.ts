@@ -1,6 +1,6 @@
 import { CATEGORIES } from '../categories'
 import { addDays, dayOfMonth, daysInMonth, ym } from '../dates'
-import type { Account, BankState, Bill, CategoryId, Dispute, ISODate, Initiator, Minor, PayChannel, Payee, Transaction } from '../types'
+import type { Account, BankConfirmation, BankState, Bill, CategoryId, Dispute, ISODate, ISODateTime, Initiator, Minor, PayChannel, Payee, Transaction } from '../types'
 import { billPaymentDescription, billsIssuedOn, seriesOf } from './billing'
 import { defaultCategorizer, safeCategorize, type Categorizer } from './categorizer'
 import { CHECKING_ID, nextTxnId, potId, toTransaction, type Draft } from './drafts'
@@ -33,6 +33,7 @@ export class BankError extends Error {
  * independently of FundBun's policy engine (defence in depth — like a real bank's API mandate).
  */
 export const BANK_AGENT_DAILY_LIMIT: Minor = 500_000 // ¥5,000
+export const BANK_CONFIRMATION_TTL_MS = 10 * 60_000
 
 /** advanceDays refuses to jump further than this in one call */
 export const MAX_ADVANCE_DAYS = 366
@@ -91,6 +92,39 @@ export class SandboxBank {
 
   pots(): Account[] {
     return this.state.accounts.filter((a) => a.type === 'pot')
+  }
+
+  /** Issue a synthetic SMS code for one exact action. Only the demo bank calls this, after its PIN step. */
+  issueConfirmation(bindingHash: string, now: ISODateTime): BankConfirmation {
+    if (!/^[0-9a-f]{64}$/.test(bindingHash)) throw new BankError('INVALID_AMOUNT', 'A valid action binding is required')
+    if (!globalThis.crypto?.getRandomValues) throw new Error('Secure random numbers are unavailable')
+    const random = new Uint32Array(1)
+    globalThis.crypto.getRandomValues(random)
+    const createdAt = new Date(now)
+    if (!Number.isFinite(createdAt.getTime())) throw new Error('A valid confirmation timestamp is required')
+    const confirmation: BankConfirmation = {
+      bindingHash,
+      code: String(random[0] % 1_000_000).padStart(6, '0'),
+      createdAt: createdAt.toISOString(),
+      expiresAt: new Date(createdAt.getTime() + BANK_CONFIRMATION_TTL_MS).toISOString(),
+    }
+    this.state.confirmations = [...(this.state.confirmations ?? []).filter((c) => c.bindingHash !== bindingHash), confirmation]
+    return confirmation
+  }
+
+  latestConfirmation(bindingHash: string): BankConfirmation | undefined {
+    return [...(this.state.confirmations ?? [])].reverse().find((c) => c.bindingHash === bindingHash)
+  }
+
+  /** Check and consume the demo-bank code. Wrong or expired codes do not consume it; a correct one works once. */
+  consumeConfirmation(bindingHash: string, code: string, now: ISODateTime): { ok: boolean; error?: string } {
+    const confirmation = this.latestConfirmation(bindingHash)
+    if (!confirmation) return { ok: false, error: 'No bank demo code has been issued for this action.' }
+    if (confirmation.usedAt) return { ok: false, error: 'That bank demo code has already been used.' }
+    if (!Number.isFinite(Date.parse(now)) || Date.parse(now) >= Date.parse(confirmation.expiresAt)) return { ok: false, error: 'That bank demo code expired. Request a fresh one.' }
+    if (!/^\d{6}$/.test(code) || code !== confirmation.code) return { ok: false, error: 'That 6-digit bank demo code does not match this action.' }
+    confirmation.usedAt = new Date(now).toISOString()
+    return { ok: true }
   }
 
   /** Create a savings pot for a dream goal (id `pot_<goalId>`), or return the existing one. */

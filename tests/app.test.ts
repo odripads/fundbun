@@ -1117,7 +1117,9 @@ describe('F30 · a Pay button the user tapped is the user\'s decision', () => {
     const p = await app.runSuggestedAction({ tool: 'pay_bill', args: { billId: 'bill_rent_2026-11' }, label: 'Pay ¥4,200' })
     expect(p).toMatchObject({ status: 'pending', decision: { decision: 'step_up' } })
     expect(await app.approveAction(p.id, '1357')).toMatchObject({ ok: false })
-    expect(await app.approveAction(p.id, PIN)).toEqual({ ok: true })
+    expect(await app.approveAction(p.id, PIN)).toMatchObject({ codeRequired: true })
+    const code = app.getSnapshot().state.bank.confirmations?.[0].code
+    expect(await app.approveAction(p.id, undefined, code)).toEqual({ ok: true })
     const s = app.getSnapshot().state
     expect(s.bank.bills.find((b) => b.id === 'bill_rent_2026-11')?.status).toBe('paid')
     // not counted against the assistant's caps

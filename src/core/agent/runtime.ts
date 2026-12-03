@@ -35,7 +35,7 @@ export const createAgentEngine: AgentEngineFactory = (host) => {
   const engine: AgentEngine = {
     respond: (text, opts) => respond(host, text, opts?.source ?? 'chat', opts?.attachments, sessionsWithFiles),
     propose: async (action, proposedBy) => propose(host, action, proposedBy),
-    approve: async (pendingId, pin) => approve(host, pendingId, pin),
+    approve: async (pendingId, pin, bankCode) => approve(host, pendingId, pin, bankCode),
     reject: (pendingId) => void rejectPending(host, pendingId),
     undo: (pendingId) => undo(host, pendingId),
     expire: () => {
@@ -281,8 +281,8 @@ function previewOf(host: AgentHost, call: ToolCall): ActionPreview {
 
 // ───────────────────────────── approval / undo ─────────────────────────────
 
-async function approve(host: AgentHost, pendingId: string, pin?: string): Promise<{ ok: boolean; error?: string }> {
-  const res = approvePending(host, pendingId, pin)
+async function approve(host: AgentHost, pendingId: string, pin?: string, bankCode?: string): Promise<{ ok: boolean; error?: string; codeRequired?: boolean }> {
+  const res = approvePending(host, pendingId, pin, bankCode)
   const p = res.pending
   const steps: TraceStep[] = res.steps.map((s) => ({ kind: s.kind, label: s.label, ...(s.detail !== undefined ? { detail: s.detail } : {}), ts: host.now() }))
   if (res.ok && p) {
@@ -290,6 +290,7 @@ async function approve(host: AgentHost, pendingId: string, pin?: string): Promis
   } else if (p && (p.status === 'denied' || p.status === 'failed')) {
     appendAssistant(host, `I didn’t run “${p.preview.title}”: ${p.error ?? res.error ?? 'it was blocked'}`, [{ type: 'action', pendingId }], steps, [p])
   }
+  if (res.codeRequired) return { ok: false, codeRequired: true, ...(res.error ? { error: res.error } : {}) }
   return res.ok ? { ok: true } : { ok: false, error: res.error ?? 'Not approved' }
 }
 

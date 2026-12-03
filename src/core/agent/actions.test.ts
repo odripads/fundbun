@@ -151,7 +151,9 @@ describe('approve / reject / undo / expire', () => {
     expect(host.state().mandate.failedPinAttempts).toBe(1)
     expect(pending(host, id).status).toBe('pending')
     expect(auditTypes(host).filter((t) => t === 'step_up_failed')).toHaveLength(2)
-    expect(approvePending(host, id, PIN).ok).toBe(true)
+    expect(approvePending(host, id, PIN).codeRequired).toBe(true)
+    const code = host.state().bank.confirmations?.[0].code
+    expect(approvePending(host, id, undefined, code).ok).toBe(true)
     expect(host.state().mandate.failedPinAttempts).toBe(0)
     expect(host.state().bank.bills.find((b) => b.id === 'bill_electricity_2026-09')?.status).toBe('paid')
     expect(undoPending(host, id).ok).toBe(false)

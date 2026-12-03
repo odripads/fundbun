@@ -170,6 +170,15 @@ export interface Dispute {
   openedBy: Initiator
 }
 
+export interface BankConfirmation {
+  bindingHash: string
+  /** synthetic demo-bank SMS code, shown only through the Bank demo link */
+  code: string
+  createdAt: ISODateTime
+  expiresAt: ISODateTime
+  usedAt?: ISODateTime
+}
+
 export interface BankState {
   accounts: Account[]
   /** sorted by date ascending */
@@ -183,6 +192,8 @@ export interface BankState {
   today: ISODate
   /** seed used by the deterministic generator */
   seed: number
+  /** demo-bank, one-time action confirmation codes */
+  confirmations?: BankConfirmation[]
   personaId?: string
 }
 
@@ -702,6 +713,9 @@ export interface PendingAction {
    * (AP2-style cart mandate / PSD2 dynamic linking). Re-checked at execution; PIN approval is bound to it.
    */
   bindingHash: string
+  /** PIN succeeded; a demo-bank code is the remaining step */
+  stepUpApprovedAt?: ISODateTime
+  bankCodeRequired?: boolean
 }
 
 export type AuditActor = 'user' | 'agent' | 'system' | 'bank' | 'policy'

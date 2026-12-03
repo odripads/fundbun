@@ -1,5 +1,5 @@
-import { CircleCheck, LockKeyhole } from 'lucide-react'
-import { useEffect } from 'react'
+import { CircleCheck, LockKeyhole, MessageSquareText } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import type { AppSnapshot } from '../../../core/app-api'
 import { sandboxToday, useSnapshot } from '../../state'
 import { BunMascot } from '../brand'
@@ -26,10 +26,15 @@ export function ApprovalHost() {
   const today = useSnapshot(selectToday)
   const demo = useSnapshot(selectDemo)
   const flow = useApprovalFlow(id, () => closeApproval())
+  const [showSms, setShowSms] = useState(false)
   const open = Boolean(id && p && p.status === 'pending')
   const pin = p ? needsPin(p) : false
+  const codeStep = Boolean(flow.codeRequired || p?.bankCodeRequired)
+  const confirmation = useSnapshot((s) => p?.bankCodeRequired ? [...(s.state.bank.confirmations ?? [])].reverse().find((c) => c.bindingHash === p.bindingHash) : undefined)
   const now = useNow(open && pin && Boolean(lockedUntil), 1000)
   const lockedSecs = pinLockedFor(lockedUntil, now)
+
+  useEffect(() => setShowSms(false), [id])
 
   // the action settled elsewhere (approved inline, expired, stopped by a plan) → forget it
   useEffect(() => {
@@ -50,7 +55,7 @@ export function ApprovalHost() {
       onClose={closeApproval}
       dismissible={!flow.busy}
       title={p ? actionTitle(p, today) : 'Review'}
-      description={pin ? 'Check the details, then enter your PIN. It seals this exact action.' : 'Check the details. Nothing happens until you approve.'}
+      description={codeStep ? 'Your PIN is verified. Enter the one-time code from the simulated bank SMS.' : pin ? 'Check the details, then enter your PIN. It seals this exact action.' : 'Check the details. Nothing happens until you approve.'}
       media={<BunMascot mood="calm" size={52} />}
       footer={
         p ? (
@@ -70,24 +75,51 @@ export function ApprovalHost() {
           <ActionCard pendingId={p.id} variant="sheet" part={pin ? 'summary' : 'all'} />
           {pin ? (
             <div className={styles.pin}>
-              {lockText ? (
+              {!codeStep && lockText ? (
                 <p className={styles.locked} role="alert">
                   <LockKeyhole aria-hidden="true" />
                   {lockText}
                 </p>
               ) : null}
-              <PinPad
-                minLength={4}
-                maxLength={6}
-                label="Enter your PIN to approve"
-                description={demo ? `Sandbox demo PIN: ${DEMO_PIN} · checked on this device only` : 'Checked on this device only'}
-                onComplete={(value) => void flow.approve(value)}
-                error={flow.error}
-                errorKey={flow.errorKey}
-                busy={flow.busy}
-                disabled={lockedSecs > 0}
-                onCancel={closeApproval}
-              />
+              {codeStep ? (
+                <>
+                  <PinPad
+                    key="bank-code"
+                    minLength={6}
+                    maxLength={6}
+                    label="Enter the 6-digit bank code"
+                    description="Bank demo only · one use · expires 10 minutes after issue · bound to this action"
+                    onComplete={(value) => void flow.approve(undefined, value)}
+                    error={flow.error}
+                    errorKey={flow.errorKey}
+                    busy={flow.busy}
+                    onCancel={closeApproval}
+                  />
+                  <Button variant="secondary" size="sm" iconStart={<MessageSquareText />} onClick={() => setShowSms((show) => !show)}>
+                    Bank demo: {showSms ? 'hide' : 'view'} the simulated SMS
+                  </Button>
+                  {showSms && confirmation ? (
+                    <div className={styles.sms} role="status">
+                      <strong>Bank demo SMS</strong>
+                      <p>Your FundBun demo confirmation code is <code>{confirmation.code}</code>. Use it once for this exact action. It expires at {new Date(confirmation.expiresAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}.</p>
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <PinPad
+                  key="pin"
+                  minLength={4}
+                  maxLength={6}
+                  label="Enter your PIN to approve"
+                  description={demo ? `Sandbox demo PIN: ${DEMO_PIN} · checked on this device only` : 'Checked on this device only'}
+                  onComplete={(value) => void flow.approve(value)}
+                  error={flow.error}
+                  errorKey={flow.errorKey}
+                  busy={flow.busy}
+                  disabled={lockedSecs > 0}
+                  onCancel={closeApproval}
+                />
+              )}
             </div>
           ) : null}
           {pin ? <ActionCard pendingId={p.id} variant="sheet" part="assurance" /> : null}

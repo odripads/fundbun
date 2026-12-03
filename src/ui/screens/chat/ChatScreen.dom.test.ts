@@ -176,6 +176,9 @@ describe('ChatScreen — actions go through the policy engine', () => {
     expect(dialog()!.querySelector('[role="alert"]')?.textContent).toMatch(/Wrong PIN\. \d tries? left/)
     expect(app.getSnapshot().state.pending.at(-1)!.status).toBe('pending')
     await pin('2580')
+    expect(dialog()!.textContent).toContain('Enter the 6-digit bank code')
+    const code = app.getSnapshot().state.bank.confirmations?.[0].code!
+    await pin(code)
     expect(app.getSnapshot().state.pending.at(-1)!.status).toBe('executed')
     await flush(600)
     expect(dialog()).toBeNull()

@@ -227,7 +227,7 @@ export interface AppApi {
   reviewTaskDraft(draftId: string): Promise<Result & { pendingId?: string }>
   discardTaskDraft(draftId: string): Result
   /** approve a pending action; `pin` required when decision is step_up */
-  approveAction(pendingId: string, pin?: string): Promise<Result>
+  approveAction(pendingId: string, pin?: string, bankCode?: string): Promise<Result & { codeRequired?: boolean }>
   rejectAction(pendingId: string): void
   /** undo an executed reversible action within its undo window */
   undoAction(pendingId: string): Result

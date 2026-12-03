@@ -5,7 +5,7 @@ import { createTestApp, memoryStorage, type FundBunApp } from '../../../core/app
 import type { ChatCard, SuggestedAction } from '../../../core/types'
 import { AppProvider, type EngineStatus } from '../../state'
 import { ToastProvider, ToastViewport } from '../ds'
-import { byText, changeValue, cleanup, click, flush, render } from '../ds/testing'
+import { byText, changeValue, cleanup, click, flush, key, render } from '../ds/testing'
 import { ActionCard, ApprovalHost, ChatCardView, PlanCard, closeApproval, useProposeAction } from './index'
 
 const TEST_NOW = Date.parse('2026-10-22T10:00:00+08:00')
@@ -57,6 +57,32 @@ describe('useProposeAction', () => {
     await flush()
     expect(app.getSnapshot().state.pending.at(-1)!.status).toBe('rejected')
     expect(document.body.textContent).toContain('Okay, nothing ran')
+  })
+
+  it('asks for a demo-bank code after the PIN and shows the simulated SMS only on request', async () => {
+    const app = demo()
+    const billId = app.getSnapshot().derived.upcomingBills.find((b) => b.name === 'Electricity')!.id
+    const { container } = await mount(app, h(Proposer, { action: { tool: 'pay_bill', args: { billId }, label: 'Pay electricity' } }))
+    await click(byText(container, 'Go', 'button'))
+    await flush()
+    let sheet = dialog()!
+    const pinPad = byText(sheet, 'Enter your PIN to approve', 'p')!.closest('[role="group"]')!
+    for (const digit of '2580') await key(pinPad, digit)
+    await key(pinPad, 'Enter')
+    await flush()
+    sheet = dialog()!
+    expect(sheet.textContent).toContain('Enter the 6-digit bank code')
+    expect(sheet.textContent).toContain('Bank demo only · one use · expires 10 minutes')
+    expect(app.getSnapshot().state.bank.bills.find((b) => b.id === billId)?.status).not.toBe('paid')
+
+    await click(byText(sheet, 'Bank demo: view the simulated SMS', 'button'))
+    const code = app.getSnapshot().state.bank.confirmations?.[0].code!
+    expect(sheet.textContent).toContain(code)
+    const codePad = byText(sheet, 'Enter the 6-digit bank code', 'p')!.closest('[role="group"]')!
+    for (const digit of code) await key(codePad, digit)
+    await key(codePad, 'Enter')
+    await flush()
+    expect(app.getSnapshot().state.bank.bills.find((b) => b.id === billId)?.status).toBe('paid')
   })
 
   it('toasts an action that ran on its own, with a working Undo', async () => {

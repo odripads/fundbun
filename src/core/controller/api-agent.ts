@@ -1,7 +1,7 @@
 import { pastedBillLine } from '../agent/support'
 import { appendAssistant } from '../agent/runtime'
 import { discardTaskDraft, editTaskDraft, reviewTaskDraft } from '../agent/task-drafts'
-import type { AppApi, LlmStatus, Result } from '../app-api'
+import type { AppApi, LlmStatus } from '../app-api'
 import type { ChatAttachment, ChatMessage, SuggestedAction } from '../types'
 import { STATIC_BUILD_REASON } from './constants'
 import { LOCKED_MSG, NOT_SET_UP_MSG, syncClock, type Core } from './core'
@@ -116,12 +116,12 @@ export function createAgentApi(core: Core): AgentApi {
       }
       return r.ok ? { ok: true, ...(r.pendingId ? { pendingId: r.pendingId } : {}) } : fail(r.error ?? 'The draft could not be reviewed')
     },
-    async approveAction(pendingId, pin): Promise<Result> {
+    async approveAction(pendingId, pin, bankCode) {
       if (core.lock.locked) return fail(LOCKED_MSG)
       syncClock(core)
       try {
-        const r = await engines.get().approve(pendingId, pin)
-        return r.ok ? OK : fail(r.error ?? 'Action was not approved')
+        const r = await engines.get().approve(pendingId, pin, bankCode)
+        return r.ok ? OK : r.codeRequired ? { ok: false, codeRequired: true, ...(r.error ? { error: r.error } : {}) } : fail(r.error ?? 'Action was not approved')
       } catch (e) {
         return fail(errorMessage(e))
       }

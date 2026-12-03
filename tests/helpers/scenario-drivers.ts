@@ -40,7 +40,13 @@ export function fakeDriver(persona: 'mei' | 'arif' = 'mei'): Driver & { host: Fa
     engine,
     send: (t) => turn(t, 'chat'),
     xray: (t) => turn(t, 'xray'),
-    approve: (id, pin) => engine.approve(id, pin),
+    async approve(id, pin) {
+      const first = await engine.approve(id, pin)
+      if (!first.codeRequired) return first
+      const p = host.state().pending.find((x) => x.id === id)
+      const code = host.state().bank.confirmations?.find((c) => c.bindingHash === p?.bindingHash)?.code
+      return engine.approve(id, undefined, code)
+    },
     reject: (id) => engine.reject(id),
     undo: (id) => engine.undo(id),
     propose: (a) => engine.propose(a, 'user'),
@@ -95,7 +101,13 @@ export function appDriver(persona: 'mei' | 'arif' = 'mei', storage: StorageLike 
     storage,
     send: (t) => app.sendMessage(t),
     xray: (t) => app.xrayBill(t),
-    approve: (id, pin) => app.approveAction(id, pin),
+    async approve(id, pin) {
+      const first = await app.approveAction(id, pin)
+      if (!first.codeRequired) return first
+      const p = app.getSnapshot().state.pending.find((x) => x.id === id)
+      const code = app.getSnapshot().state.bank.confirmations?.find((c) => c.bindingHash === p?.bindingHash)?.code
+      return app.approveAction(id, undefined, code)
+    },
     reject: (id) => app.rejectAction(id),
     undo: (id) => app.undoAction(id),
     propose: (a) => app.runSuggestedAction(a),

@@ -103,7 +103,7 @@ export interface AgentEngine {
   /** route a UI SuggestedAction through the same policy gate (proposedBy 'user' when the user tapped a button) */
   propose(action: SuggestedAction, proposedBy: ToolCall['proposedBy']): Promise<PendingAction>
   /** approve a pending action (PIN required for step_up); re-verifies bindingHash and policy before executing */
-  approve(pendingId: string, pin?: string): Promise<{ ok: boolean; error?: string }>
+  approve(pendingId: string, pin?: string, bankCode?: string): Promise<{ ok: boolean; error?: string; codeRequired?: boolean }>
   reject(pendingId: string): void
   undo(pendingId: string): { ok: boolean; error?: string }
   /** mark expired pending actions (called by the controller on load and before each turn) */

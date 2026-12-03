@@ -238,7 +238,13 @@ export class Scenario {
   async approve(pendingId: string, pin?: string): Promise<Result> {
     this.r.approvals++
     const how = pin ? `with PIN ${pin === '2580' ? '(correct)' : '(wrong)'} ••••` : 'with a tap'
-    return this.step({ actor: 'user', action: 'approval', title: `User approves \`${pendingId}\` ${how}`, input: { pendingId, pin: pin ? '••••' : undefined } }, () => this.app.approveAction(pendingId, pin), (r) => ({ result: r.ok ? 'approved' : `refused: ${r.error}` }))
+    return this.step({ actor: 'user', action: 'approval', title: `User approves \`${pendingId}\` ${how}`, input: { pendingId, pin: pin ? '••••' : undefined } }, async () => {
+      const first = await this.app.approveAction(pendingId, pin)
+      if (!first.codeRequired) return first
+      const p = this.app.getSnapshot().state.pending.find((x) => x.id === pendingId)
+      const code = this.app.getSnapshot().state.bank.confirmations?.find((c) => c.bindingHash === p?.bindingHash)?.code
+      return this.app.approveAction(pendingId, undefined, code)
+    }, (r) => ({ result: r.ok ? 'approved' : `refused: ${r.error}` }))
   }
 
   async reject(pendingId: string): Promise<void> {

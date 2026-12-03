@@ -520,3 +520,26 @@ describe('agentOutflowOn', () => {
     expect(bank.agentOutflowOn('2026-10-21')).toBe(0)
   })
 })
+
+
+describe('demo-bank confirmation codes', () => {
+  it('binds a six-digit code to one action and consumes it once', () => {
+    const bank = plainBank()
+    const binding = 'a'.repeat(64)
+    const issued = bank.issueConfirmation(binding, '2026-10-22T02:00:00.000Z')
+    expect(issued.code).toMatch(/^\d{6}$/)
+    expect(Date.parse(issued.expiresAt) - Date.parse(issued.createdAt)).toBe(600_000)
+    const wrong = String((Number(issued.code) + 1) % 1_000_000).padStart(6, '0')
+    expect(bank.consumeConfirmation(binding, wrong, '2026-10-22T02:01:00.000Z').ok).toBe(false)
+    expect(bank.consumeConfirmation(binding, issued.code, '2026-10-22T02:01:00.000Z').ok).toBe(true)
+    expect(bank.consumeConfirmation(binding, issued.code, '2026-10-22T02:02:00.000Z')).toMatchObject({ ok: false, error: expect.stringContaining('already been used') })
+  })
+
+  it('expires codes and does not let another action use them', () => {
+    const bank = plainBank()
+    const binding = 'b'.repeat(64)
+    const issued = bank.issueConfirmation(binding, '2026-10-22T02:00:00.000Z')
+    expect(bank.consumeConfirmation('c'.repeat(64), issued.code, '2026-10-22T02:01:00.000Z').ok).toBe(false)
+    expect(bank.consumeConfirmation(binding, issued.code, '2026-10-22T02:10:00.000Z')).toMatchObject({ ok: false, error: expect.stringContaining('expired') })
+  })
+})

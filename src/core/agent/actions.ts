@@ -23,6 +23,7 @@ import type {
   ToolCall,
   ToolName,
 } from '../types'
+import type { SandboxBank } from '../sandbox/bank'
 import type { AgentHost, ToolOutcome } from './host'
 import { buildPreview } from './previews'
 import { TOOL_SPECS, isToolName } from './specs'
@@ -411,6 +412,8 @@ export interface ApprovalOutcome {
   run?: ToolRun
   /** trace of the approval (policy re-check, binding, PIN) for the confirmation message */
   steps: { kind: 'policy' | 'tool_result' | 'error'; label: string; detail?: unknown }[]
+  /** PIN passed; the demo bank's one-time code is still needed */
+  codeRequired?: boolean
 }
 
 function markPending(host: AgentHost, id: string, status: PendingStatus, error?: string): void {
@@ -423,7 +426,7 @@ function markPending(host: AgentHost, id: string, status: PendingStatus, error?:
   })
 }
 
-export function approvePending(host: AgentHost, id: string, pin?: string): ApprovalOutcome {
+export function approvePending(host: AgentHost, id: string, pin?: string, bankCode?: string): ApprovalOutcome {
   const steps: ApprovalOutcome['steps'] = []
   const state = host.state()
   const p = state.pending.find((x) => x.id === id)
@@ -465,11 +468,12 @@ export function approvePending(host: AgentHost, id: string, pin?: string): Appro
   }
   steps.push({ kind: 'policy', label: 'Binding hash verified: what you saw is what runs', detail: { bindingHash: p.bindingHash } })
 
-  const result = host.mutate((draft) => executeApproved(host, draft, id, decision.decision === 'step_up', pin))
-  if (result.pinChecked) steps.push({ kind: 'policy', label: result.ok || result.run ? 'PIN verified (step-up)' : 'PIN check failed' })
+  const result = host.mutate((draft, bank) => executeApproved(host, draft, bank, id, decision.decision === 'step_up', pin, bankCode))
+  if (result.pinChecked) steps.push({ kind: 'policy', label: result.ok || result.run || result.codeRequired ? 'PIN verified (step-up)' : 'PIN check failed' })
+  if (result.codeRequired) steps.push({ kind: 'policy', label: 'PIN verified; Bank demo code required', detail: { bindingHash: p.bindingHash, bankDemo: true } })
   if (result.run) steps.push({ kind: 'tool_result', label: result.run.outcome.ok ? result.run.outcome.summary : `Failed: ${result.run.outcome.error}`, detail: { tool: p.call.tool, ok: result.run.outcome.ok } })
   const after = host.state().pending.find((x) => x.id === id)
-  return { ok: result.ok, error: result.error, pending: after, run: result.run, steps }
+  return { ok: result.ok, error: result.error, pending: after, run: result.run, steps, ...(result.codeRequired ? { codeRequired: true } : {}) }
 }
 
 interface ExecResult {
@@ -477,36 +481,57 @@ interface ExecResult {
   error?: string
   run?: ToolRun
   pinChecked?: boolean
+  codeRequired?: boolean
 }
 
-function executeApproved(host: AgentHost, draft: AppState, id: string, needsPin: boolean, pin?: string): ExecResult {
+function executeApproved(host: AgentHost, draft: AppState, bank: SandboxBank, id: string, needsPin: boolean, pin?: string, bankCode?: string): ExecResult {
   const target = draft.pending.find((x) => x.id === id) as PendingAction
   const now = host.now()
-  if (needsPin) {
+  let pinChecked = false
+  if (needsPin && !target.stepUpApprovedAt) {
     if (!pin) {
       host.audit('user', 'step_up_failed', `PIN required: ${target.preview.title}`, { pendingId: id, reason: 'pin_required' })
       return { ok: false, error: 'Enter your PIN to approve this.' }
     }
+    pinChecked = true
     const check = checkPin(pin, draft.mandate, now)
     draft.mandate = check.mandate
     if (!check.ok) {
       host.audit('user', 'step_up_failed', `PIN check failed: ${target.preview.title}`, {
         pendingId: id, reason: check.reason, failedPinAttempts: check.mandate.failedPinAttempts, pinLockedUntil: check.mandate.pinLockedUntil,
       })
-      return { ok: false, error: check.reason ?? 'Wrong PIN.', pinChecked: true }
+      return { ok: false, error: check.reason ?? 'Wrong PIN.', pinChecked }
     }
     const pinHash = draft.mandate.pinHash as string
     if (!verifyApproval(signApproval(target.bindingHash, pinHash), target.bindingHash, pinHash)) {
-      return { ok: false, error: 'PIN approval could not be bound to this action.', pinChecked: true }
+      return { ok: false, error: 'PIN approval could not be bound to this action.', pinChecked }
     }
+    target.stepUpApprovedAt = now
+  }
+  if (needsPin && draft.bank.personaId) {
+    target.bankCodeRequired = true
+    const existing = bank.latestConfirmation(target.bindingHash)
+    const active = existing && !existing.usedAt && Date.parse(now) < Date.parse(existing.expiresAt)
+    if (!active) {
+      const issued = bank.issueConfirmation(target.bindingHash, now)
+      host.audit('bank', 'sandbox_event', 'Bank demo: one-time confirmation code issued', { pendingId: id, bindingHash: target.bindingHash, expiresAt: issued.expiresAt })
+      return { ok: false, codeRequired: true, pinChecked }
+    }
+    if (bankCode === undefined) return { ok: false, codeRequired: true, pinChecked }
+    const checked = bank.consumeConfirmation(target.bindingHash, bankCode, now)
+    if (!checked.ok) {
+      host.audit('bank', 'step_up_failed', `Bank demo code check failed: ${target.preview.title}`, { pendingId: id, reason: checked.error })
+      return { ok: false, codeRequired: true, error: checked.error, pinChecked }
+    }
+    host.audit('bank', 'sandbox_event', 'Bank demo: one-time confirmation code accepted', { pendingId: id, bindingHash: target.bindingHash, singleUse: true })
   }
   target.status = 'approved'
-  host.audit('user', 'action_confirmed', `Approved: ${target.preview.title}`, { pendingId: id, tool: target.call.tool, bindingHash: target.bindingHash, pinVerified: needsPin })
+  host.audit('user', 'action_confirmed', `Approved: ${target.preview.title}`, { pendingId: id, tool: target.call.tool, bindingHash: target.bindingHash, pinVerified: needsPin, bankCodeVerified: target.bankCodeRequired === true })
   const run = runTool(target.call, host)
   settle(host, target, run, draft)
   const settled = target.status as PendingStatus
   syncPlanForPending(draft, id, settled, settled === 'executed' ? run.outcome.summary : target.error, now)
-  return { ok: run.outcome.ok, error: run.outcome.ok ? undefined : target.error, run, pinChecked: needsPin }
+  return { ok: run.outcome.ok, error: run.outcome.ok ? undefined : target.error, run, pinChecked }
 }
 
 export function rejectPending(host: AgentHost, id: string, reason = 'rejected'): boolean {
