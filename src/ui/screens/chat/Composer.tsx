@@ -6,6 +6,7 @@ import { ModelChip } from '../../components/ai'
 import { Spinner, cx } from '../../components/ds'
 import { useSnapshot } from '../../state'
 import { ATTACH_ACCEPT, MAX_FILES, leftOutNote, pickFiles, readForChat, type PendingFile } from './attach'
+import { HoldToTalk } from './HoldToTalk'
 import styles from './Composer.module.css'
 
 const selectToday = (s: AppSnapshot) => s.derived.today
@@ -149,6 +150,7 @@ export function Composer({ onSend, busy, engine, onHeight }: ComposerProps) {
           aria-describedby={hintId}
           className={styles.input}
         />
+        <HoldToTalk onSend={onSend} busy={busy} />
         <button type="submit" className={styles.send} disabled={!canSend} aria-label={busy ? 'Bun is replying' : 'Send'}>
           {busy ? <Spinner size={18} /> : <ArrowUp aria-hidden="true" />}
         </button>

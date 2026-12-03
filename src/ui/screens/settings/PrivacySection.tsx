@@ -2,7 +2,7 @@
  * Privacy & data: consent for LLM processing (separate from the financial-data consent), which engine answers,
  * exports (PIPL access/portability) and "Delete everything" (PIPL deletion) behind a typed confirmation.
  */
-import { Cloud, Cpu, Download, FileJson, RefreshCw, ShieldCheck, Smartphone, Trash2 } from 'lucide-react'
+import { Cloud, Cpu, Download, FileJson, RefreshCw, ShieldCheck, Smartphone, Trash2, Volume2 } from 'lucide-react'
 import { useState } from 'react'
 import type { AppSnapshot } from '../../../core/app-api'
 import { BunMascot } from '../../components/brand'
@@ -117,6 +117,12 @@ export function PrivacySection() {
       </Card>
 
       <List card>
+          <ListItem
+            leading={<Volume2 />}
+            title="Voice stays on this device"
+            subtitle="Read-aloud uses system voices. Hold-to-talk appears only with on-device recognition. Audio is never sent to a server FundBun does not control."
+            chevron={false}
+          />
           <ListItem
             leading={<Smartphone />}
             title="Move to another device"

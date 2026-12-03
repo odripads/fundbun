@@ -1,4 +1,4 @@
-import { ArrowDown, Ellipsis } from 'lucide-react'
+import { ArrowDown, Ellipsis, Square } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import type { AppSnapshot } from '../../../core/app-api'
 import type { ChatAttachment, ChatMessage } from '../../../core/types'
@@ -12,6 +12,7 @@ import { EmptyChat } from './EmptyChat'
 import { AssistantMessage, TypingIndicator, UserMessage } from './Message'
 import { hasConversation, layoutConversation } from './model'
 import { useChatScroll } from './useChatScroll'
+import { useReadAloud, useReadAloudPreference } from './useVoice'
 import styles from './ChatScreen.module.css'
 
 /** The chat only re-renders when messages are added or removed (messages are immutable once written). */
@@ -58,6 +59,9 @@ export function ChatScreen({ variant = 'page' }: ChatScreenProps = {}) {
   const ids = useMemo(() => messages.map((m) => m.id), [messages])
   const lastUser = useMemo(() => [...messages].reverse().find((m) => m.role === 'user')?.id ?? null, [messages])
   const latestAssistant = useMemo(() => [...messages].reverse().find((m) => m.role === 'assistant')?.id ?? null, [messages])
+  const latestText = useMemo(() => [...messages].reverse().find((m) => m.role === 'assistant')?.text ?? '', [messages])
+  const [readAloud] = useReadAloudPreference()
+  const voice = useReadAloud(readAloud, latestAssistant, latestText, Boolean(latestAssistant && !initialIds.current.has(latestAssistant)))
   const { endRef, atBottom, unread, scrollToEnd } = useChatScroll(ids, lastUser, conversation)
 
   const send = useCallback(async (text: string, attachments?: ChatAttachment[]) => {
@@ -96,6 +100,11 @@ export function ChatScreen({ variant = 'page' }: ChatScreenProps = {}) {
           }
         />
       )}
+      {voice.speaking ? (
+        <div className={styles.voiceStopWrap}>
+          <button type="button" className={styles.voiceStop} onClick={voice.stop}><Square aria-hidden="true" /> Stop reading</button>
+        </div>
+      ) : null}
       <div className={cx(styles.screen, panel && styles.inPanel)}>
         {conversation ? (
           <section aria-labelledby="chat-log-title">

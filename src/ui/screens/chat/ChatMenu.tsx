@@ -5,6 +5,7 @@ import { BunMascot } from '../../components/brand'
 import { Button, Callout, Dialog, List, ListItem, Sheet, Toggle, useToast } from '../../components/ds'
 import { useApp, useSnapshot } from '../../state'
 import { handoffSummary, handoffText } from './model'
+import { speechSynthesisSupported, useReadAloudPreference } from './useVoice'
 import styles from './ChatScreen.module.css'
 
 export type ChatOverlay = 'menu' | 'human' | 'clear' | null
@@ -17,23 +18,34 @@ export interface ChatMenuProps {
 /** Chat options (Sheet), the human handoff (Sheet) and the clear-chat confirmation (Dialog). */
 export function ChatMenu({ open, onOpen }: ChatMenuProps) {
   const close = () => onOpen(null)
+  const [readAloud, setReadAloud] = useReadAloudPreference()
+  const speechSupported = speechSynthesisSupported()
   return (
     <>
       <Sheet open={open === 'menu'} onClose={close} title="Chat options">
-        <List>
-          <ListItem
-            leading={<Headset />}
-            title="Talk to a human"
-            subtitle="A person takes over, with a summary"
-            onClick={() => onOpen('human')}
+        <div className={styles.sheetStack}>
+          <List>
+            <ListItem
+              leading={<Headset />}
+              title="Talk to a human"
+              subtitle="A person takes over, with a summary"
+              onClick={() => onOpen('human')}
+            />
+            <ListItem
+              leading={<Eraser />}
+              title="Clear conversation"
+              subtitle="Money and audit log stay as they are"
+              onClick={() => onOpen('clear')}
+            />
+          </List>
+          <Toggle
+            checked={readAloud}
+            onChange={setReadAloud}
+            label="Read Bun’s replies aloud"
+            description={speechSupported ? 'Off by default. Uses offline system voices on this device.' : 'Speech synthesis is not available on this device.'}
+            disabled={!speechSupported}
           />
-          <ListItem
-            leading={<Eraser />}
-            title="Clear conversation"
-            subtitle="Money and audit log stay as they are"
-            onClick={() => onOpen('clear')}
-          />
-        </List>
+        </div>
       </Sheet>
       <HumanHandoff open={open === 'human'} onClose={close} />
       <ClearChat open={open === 'clear'} onClose={close} />

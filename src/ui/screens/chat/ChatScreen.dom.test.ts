@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Fragment, createElement as h } from 'react'
+import { Fragment, act, createElement as h } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAgentEngine } from '../../../core/agent/runtime'
 import { createTestApp, memoryStorage, type FundBunApp } from '../../../core/app'
@@ -8,6 +8,7 @@ import { ToastProvider, ToastViewport } from '../../components/ds'
 import { byText, changeValue, cleanup, click, flush, key, render } from '../../components/ds/testing'
 import { AppProvider, type EngineStatus } from '../../state'
 import { ChatScreen } from './ChatScreen'
+import { setReadAloudPreference } from './useVoice'
 
 const TEST_NOW = Date.parse('2026-10-22T10:00:00+08:00')
 
@@ -49,9 +50,11 @@ beforeEach(() => {
 
 afterEach(async () => {
   closeApproval()
+  setReadAloudPreference(false)
   await cleanup()
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('ChatScreen — first open', () => {
@@ -103,6 +106,71 @@ describe('ChatScreen — composer', () => {
     await key(textarea(container), 'Enter')
     expect(spy).toHaveBeenCalledTimes(1)
     expect(container.querySelector('section[aria-labelledby="chat-log-title"]')?.textContent).toContain('Where')
+  })
+})
+
+describe('ChatScreen — voice', () => {
+  it('reads new replies with a system voice only after the opt-in, and Stop cancels', async () => {
+    const speak = vi.fn()
+    const cancel = vi.fn()
+    vi.stubGlobal('speechSynthesis', { speak, cancel })
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      lang = ''
+      onend: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor(public text: string) {}
+    })
+    const app = demo()
+    const { container } = await renderChat(app)
+    expect(speak).not.toHaveBeenCalled()
+    await click(container.querySelector('button[aria-label="Chat options"]'))
+    await click(document.body.querySelector('[role="switch"]'))
+    await send(container, 'Check my bills')
+    expect(speak).toHaveBeenCalledTimes(1)
+    expect(speak.mock.calls[0][0].text.toLowerCase()).toContain('bill')
+    await click(byText(container, 'Stop reading', 'button'))
+    expect(cancel).toHaveBeenCalled()
+    expect(byText(container, 'Stop reading', 'button')).toBeNull()
+  })
+
+  it('hides hold-to-talk by default, but uses a platform-confirmed on-device recognizer', async () => {
+    const app = demo()
+    const first = await renderChat(app)
+    expect(first.container.querySelector('button[aria-label="Hold to talk"]')).toBeNull()
+    await first.unmount()
+
+    type ResultEvent = { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }
+    const instances: FakeRecognition[] = []
+    class FakeRecognition {
+      lang = ''
+      continuous = false
+      interimResults = false
+      onDevice = false
+      onresult: ((event: ResultEvent) => void) | null = null
+      onerror: (() => void) | null = null
+      onend: (() => void) | null = null
+      static async available() { return true }
+      constructor() { instances.push(this) }
+      start() {}
+      stop() { this.onend?.() }
+    }
+    vi.stubGlobal('SpeechRecognition', FakeRecognition)
+    const next = demo()
+    const spy = vi.spyOn(next, 'sendMessage')
+    const { container } = await renderChat(next)
+    await flush()
+    const mic = container.querySelector<HTMLButtonElement>('button[aria-label="Hold to talk"]')
+    expect(mic).not.toBeNull()
+    await key(mic, ' ')
+    expect(instances[0].onDevice).toBe(true)
+    await act(async () => {
+      instances[0].onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: 'Check my bills' } }] })
+    })
+    await act(async () => {
+      mic!.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true }))
+    })
+    await flush()
+    expect(spy).toHaveBeenCalledWith('Check my bills')
   })
 })
 
