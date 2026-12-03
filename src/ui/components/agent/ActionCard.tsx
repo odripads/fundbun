@@ -28,6 +28,7 @@ import { openApproval } from './approvalStore'
 import { Disclosure } from './Disclosure'
 import { undoWithToast, useApprovalFlow, useNow } from './hooks'
 import {
+  ACTION_TIER_WORDS,
   PHASE_META,
   RISK_META,
   USER_PROPOSED_LABEL,
@@ -147,7 +148,9 @@ function FullCard({ p, sheet, part, className }: { p: PendingAction; sheet: bool
       aria-label={sheet ? title : undefined}
     >
       <div className={styles.top}>
-        <TierBadge tier={decision.tier} size="sm" />
+        <Badge size="sm" variant={ACTION_TIER_WORDS[decision.tier].tone} icon={decision.tier === 0 ? <CircleCheck /> : decision.tier <= 2 ? <Hand /> : <KeyRound />}>
+          {ACTION_TIER_WORDS[decision.tier].label}
+        </Badge>
         {agentProposed ? <AiBadge engine={p.call.proposedBy === 'llm' ? 'llm' : 'offline'} /> : <Badge size="sm" variant="outline">{USER_PROPOSED_LABEL}</Badge>}
         {phase !== 'pending' ? (
           <span className={cx(styles.phase, styles[`tone-${meta.tone}`])}>
@@ -156,6 +159,7 @@ function FullCard({ p, sheet, part, className }: { p: PendingAction; sheet: bool
           </span>
         ) : null}
       </div>
+      <div className={styles.tierLine}><TierBadge tier={decision.tier} size="sm" /></div>
 
       {!sheet ? <h3 id={titleId} className={styles.title}>{title}</h3> : null}
       {showAmount ? (
@@ -329,7 +333,7 @@ function Receipt({ p, className }: { p: PendingAction; className?: string }) {
       <div className={styles.receiptText}>
         <p className={styles.receiptTitle}>{actionTitle(p, today)}</p>
         <p className={styles.receiptMeta}>
-          {phase === 'pending' && needsPin(p) ? 'Needs your PIN' : meta.label}
+          {ACTION_TIER_WORDS[p.decision.tier].label} · {phase === 'pending' && needsPin(p) ? 'Needs your PIN' : meta.label}
           {p.preview.amount !== undefined ? (
             <>
               {' · '}

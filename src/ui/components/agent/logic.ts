@@ -2,10 +2,18 @@
  * Pure view logic for the agent components (action cards, plans, evidence). No React, no DOM — unit-tested.
  */
 import { dateLabel } from '../../../core/dates'
-import type { ActionPreview, Currency, ISODate, PendingAction, PlanStep, PlanStepStatus, SuggestedAction, TaskPlan } from '../../../core/types'
+import type { ActionPreview, Currency, ISODate, PendingAction, PlanStep, PlanStepStatus, SuggestedAction, TaskPlan, Tier } from '../../../core/types'
 import { fmt } from '../../../core/money'
 
 // ───────────────────────────── action cards ─────────────────────────────
+
+export const ACTION_TIER_WORDS: Record<Tier, { label: string; tone: 'under' | 'warn' | 'over' }> = {
+  0: { label: 'Runs at once', tone: 'under' },
+  1: { label: 'You confirm', tone: 'warn' },
+  2: { label: 'You confirm', tone: 'warn' },
+  3: { label: 'You confirm + code', tone: 'over' },
+  4: { label: 'You confirm + code', tone: 'over' },
+}
 
 /** What the card shows: pending → buttons, undoable → success + Undo, the rest → a settled state line. */
 export type ActionPhase = 'pending' | 'running' | 'undoable' | 'done' | 'blocked' | 'failed' | 'expired' | 'rejected' | 'undone'

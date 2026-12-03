@@ -51,6 +51,8 @@ describe('useProposeAction', () => {
     const sheet = dialog()!
     expect(sheet).not.toBeNull()
     expect(sheet.textContent).toContain('Enter your PIN to approve')
+    expect(sheet.textContent).toContain('You confirm + code')
+    expect(sheet.textContent).toContain('T3')
     await click(byText(sheet, 'Not now', 'button'))
     await flush()
     expect(app.getSnapshot().state.pending.at(-1)!.status).toBe('rejected')
@@ -98,6 +100,8 @@ describe('ActionCard', () => {
     const { container } = await mount(app, h(Fragment, null, h(ActionCard, { pendingId: p.id }), h(ActionCard, { pendingId: p.id, compact: true })))
     const card = container.querySelector('article')!
     expect(card.dataset.tier).toBe('2')
+    expect(card.textContent).toContain('You confirm')
+    expect(card.textContent).toContain('T2')
     expect(card.textContent).toContain(p.preview.title)
     for (const e of p.preview.effects) expect(card.textContent).toContain(e)
     expect(card.textContent).toContain(`Signed · ${p.bindingHash.slice(0, 6)}…`)

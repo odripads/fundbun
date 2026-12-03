@@ -71,6 +71,11 @@
   gap: 6px;
 }
 
+.tierLine {
+  display: flex;
+  margin-top: calc(-1 * var(--s-2));
+}
+
 .phase {
   display: inline-flex;
   align-items: center;
