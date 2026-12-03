@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { CATEGORIES, SPENDING_CATEGORIES } from '../../../core/categories'
 import { toMajor, toMinor } from '../../../core/money'
 import type { AppSnapshot } from '../../../core/app-api'
-import { missingDraftFields, taskDraftFieldLabel, taskDraftFields, taskDraftTitle, type TaskDraftField } from '../../../core/agent/task-drafts'
+import { missingDraftFields, taskDraftFieldLabel, taskDraftTitle, visibleDraftFields, type TaskDraftField } from '../../../core/agent/task-drafts'
 import { TOOL_SPECS } from '../../../core/agent/specs'
 import type { TaskDraft } from '../../../core/types'
 import { useApp, useSnapshot } from '../../state'
@@ -35,7 +35,7 @@ function EditableDraft({ draft }: { draft: TaskDraft }) {
   const [edits, setEdits] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const fields = taskDraftFields(draft.tool)
+  const fields = visibleDraftFields(draft.tool)
   const missing = missingDraftFields(draft)
   const inactive = draft.status === 'cancelled' || draft.status === 'expired'
 

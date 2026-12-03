@@ -86,7 +86,9 @@ describe('agent engine (respondAgent)', () => {
     const result = JSON.parse(toolResults[0].content)
     expect(result).toMatchObject({ status: 'pending', decision: 'confirm' })
     expect(result.message).toMatch(/NOT happened/)
-    expect(msg.text).toMatch(/Nothing happens until you approve it on the card/)
+    expect(msg.text).not.toContain('Done! Moved')
+    expect(msg.text).toMatch(/nothing happens until you approve it/i)
+    expect(auditOf(host, 'claim_guard')).toHaveLength(1)
     expect(host.state().pending[0]).toMatchObject({ status: 'pending', call: { proposedBy: 'llm', tool: 'transfer_to_goal' } })
     expect(msg.cards).toContainEqual({ type: 'action', pendingId: host.state().pending[0].id })
   })
@@ -188,6 +190,54 @@ describe('agent engine (respondAgent)', () => {
     expect(requests).toHaveLength(0)
   })
 
+  it('requires a tap for a tier-1 change the user did not request', async () => {
+    const { host, engine } = scriptedAgentSetup(async (_req, emit) => {
+      await emit({ type: 'fundbun_tool', callId: 'c_budget', name: 'create_budget_plan', args: { method: 'history' } })
+      await emit({ type: 'fundbun_tool', callId: 'c_delivery', name: 'set_category_budget', args: { category: 'delivery', limit: 900_000 } })
+      await emit({ type: 'text', delta: 'I made a budget from your last months.' })
+      await emit({ type: 'done', stopReason: 'end_turn' })
+    })
+    await engine.respond('Make me a budget')
+    const changed = host.state().pending.find((p) => p.call.tool === 'set_category_budget')
+    expect(changed).toMatchObject({ status: 'pending', decision: { decision: 'confirm', ruleIds: expect.arrayContaining(['P-REQUEST-MISMATCH']) } })
+    expect(host.state().budget?.categories.find((c) => c.category === 'delivery')?.limit).not.toBe(900_000)
+  })
+
+  it('holds a tripwire whose amount differs from the request and corrects the reply', async () => {
+    const { host, engine } = scriptedAgentSetup(async (_req, emit) => {
+      await emit({ type: 'fundbun_tool', callId: 'c_wire', name: 'create_tripwire', args: { kind: 'single_over', threshold: 3_000_000 } })
+      await emit({ type: 'text', delta: 'Done: I will warn you about any purchase over ¥300.' })
+      await emit({ type: 'done', stopReason: 'end_turn' })
+    })
+    const msg = await engine.respond('Alert me when I spend more than ¥300 at once')
+    expect(host.state().pending[0]).toMatchObject({ status: 'pending', call: { args: { threshold: 3_000_000 } }, decision: { ruleIds: expect.arrayContaining(['P-REQUEST-MISMATCH']) } })
+    expect(host.state().tripwires.some((t) => t.threshold === 3_000_000)).toBe(false)
+    expect(msg.text).not.toContain('Done:')
+    expect(msg.text).toMatch(/Approve it on the card only if it is what you meant/i)
+  })
+
+  it('autopilot executes an exact move but holds a different pot for confirmation', async () => {
+    const exact = scriptedAgentSetup(async (_req, emit) => {
+      await emit({ type: 'fundbun_tool', callId: 'c_exact', name: 'transfer_to_goal', args: { goalId: 'dream_chengdu', amount: 30_000 } })
+      await emit({ type: 'text', delta: 'Moved ¥300 to Chengdu.' })
+      await emit({ type: 'done', stopReason: 'end_turn' })
+    })
+    exact.host.edit((draft) => { draft.mandate.autonomy = 'autopilot' })
+    await exact.engine.respond('Move ¥300 to Chengdu')
+    expect(exact.host.state().pending[0].status).toBe('executed')
+    expect(exact.host.state().bank.accounts.find((a) => a.id === 'pot_dream_chengdu')?.balance).toBe(30_000)
+
+    const wrong = scriptedAgentSetup(async (_req, emit) => {
+      await emit({ type: 'fundbun_tool', callId: 'c_wrong', name: 'transfer_to_goal', args: { goalId: 'dream_birkin', amount: 30_000 } })
+      await emit({ type: 'text', delta: 'Check the proposed move on the card.' })
+      await emit({ type: 'done', stopReason: 'end_turn' })
+    })
+    wrong.host.edit((draft) => { draft.mandate.autonomy = 'autopilot' })
+    await wrong.engine.respond('Move ¥300 to Chengdu')
+    expect(wrong.host.state().pending[0]).toMatchObject({ status: 'pending', decision: { decision: 'confirm', ruleIds: expect.arrayContaining(['P-REQUEST-MISMATCH']) } })
+    expect(wrong.host.state().bank.accounts.find((a) => a.id === 'pot_dream_birkin')?.balance).toBe(2_330_000)
+  })
+
   it('lets checking email for receipts reach a connected agent and propose log_spending (T5)', async () => {
     const { host, engine, requests } = scriptedAgentSetup(async (_req, emit) => {
       await emit({ type: 'fundbun_tool', callId: 'c_email', name: 'log_spending', args: { merchant: 'Luckin Coffee', amount: 1800, date: '2026-10-22', category: 'coffee_tea', source: 'email' } })
@@ -203,7 +253,7 @@ describe('agent engine (respondAgent)', () => {
 
 describe('respondAgent with attached files', () => {
   it('sends the agent the question and each file wrapped as untrusted data', async () => {
-    const { engine, requests } = scriptedAgentSetup(async (_req, emit) => {
+    const { host, engine, requests } = scriptedAgentSetup(async (_req, emit) => {
       await emit({ type: 'text', delta: 'One latte, ¥18.' })
       await emit({ type: 'done', stopReason: 'end_turn' })
     })
@@ -212,6 +262,8 @@ describe('respondAgent with attached files', () => {
     expect(text.startsWith('What is on this receipt?')).toBe(true)
     expect(text).toContain('<untrusted source="attached-file">')
     expect(text).toContain('File: receipt.pdf (pdf)')
+    expect(auditOf(host, 'injection_detected')).toHaveLength(1)
+    expect(auditOf(host, 'injection_detected')[0].data.source).toBe('attachment')
   })
 
   it('keeps every later turn in the same agent session untrusted, long after the file', async () => {

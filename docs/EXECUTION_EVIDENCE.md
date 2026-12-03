@@ -164,7 +164,7 @@ cd fundbun
 npm install
 ```
 
-**2. Run the test suite.** Expected: 3,066 tests in 110 files, all passing with 1 skipped (count on 2026-10-08).
+**2. Run the test suite.** Current measured result: 4,299 tests in 170 files pass, with 1 skipped and 0 failed (2026-11-28). The first-round baseline was 3,066 tests in 110 files (2026-10-08).
 
 ```bash
 npm test               # Vitest: unit, scenario (tests/agent.test.ts) and evidence-runner tests
@@ -232,7 +232,7 @@ Sections 01 to 03 are the first-round record and are unchanged in substance. Thi
 | Creator Mode widgets | `src/core/agent/creator-tools.test.ts`, `server/plugins/` tests |
 | File and folder attachments in chat | `src/core/agent/attachments.test.ts` |
 | Read-only email ingestion | `server/email/*.test.ts`, driven by a fake IMAP server that asserts the exact command list |
-| Final-round deck (14 slides) | `npm run deck`: the builder checks every slide for overflow at 1920×1080 and again at 1280×720, for text too small to read when projected, and for house rules in the copy (no em dash, no prize claim). Slide 12 carries the numbers in this document: 45/45 scenarios, 24/24 scripted attacks blocked, ¥0 moved, 0/26 false refusals, 4,287 tests, 36 live-model attacks, 12/12 Kimi ACP checks, 87 viewport checks |
+| Final-round deck (14 slides) | `npm run deck`: the builder checks every slide for overflow at 1920×1080 and again at 1280×720, for text too small to read when projected, and for house rules in the copy (no em dash, no prize claim). Slide 12 carries the numbers in this document: 45/45 scenarios, 24/24 scripted attacks blocked, ¥0 moved, 0/26 false refusals, 4,299 tests, 36 live-model attacks, 12/12 Kimi ACP checks, 87 viewport checks |
 | Live Kimi Code ACP verification | `npx tsx scripts/verify-kimi-live.ts`: 12/12 checks pass against Kimi Code CLI 2.5.2 (`kimi acp`), verifying handshake, `asksFirst`, 20-tool MCP bridge, T0 read (`get_overview`), T4 denial (`P-T4-PROHIBITED`), and cleanup |
 | Multi-viewport E2E check | `node scripts/verify-viewports.mjs`: 87 passed, 0 failed, 0 warnings across Desktop (`1440×920`), iPhone (`390×844`), and Android (`412×915`), covering zero overflow, offline casual NLU (`"what are my big spending"`), interactive `clarify` task picker, and live Shell Appearance Apply/Undo/Reset |
 
@@ -266,7 +266,7 @@ $ npm run deck -- --out /tmp/deck-rev-check --png /tmp/deck-rev-png
 ✓ PPTX /tmp/deck-rev-check/InternationalAI-FundBun-Deck.pptx
 ```
 
-All 4,287 runnable tests across all 169 files pass with 0 failures (1 pre-existing skipped redactor stub).
+All 4,299 runnable tests across all 170 files pass with 0 failures (1 pre-existing skipped redactor stub).
 
 ### Try the new features by hand (desktop app)
 

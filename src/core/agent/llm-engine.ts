@@ -1,3 +1,4 @@
+import { guardCompletionClaims } from '../security/claim-guard'
 import { checkGrounding } from '../security/grounding'
 import { UNTRUSTED_REMINDER, sanitizeUntrusted, wrapUntrusted } from '../security/injection'
 import { redactDeep } from '../security/redact'
@@ -13,10 +14,11 @@ import { understand } from './nlu'
 import { nluContext, respondOffline, toneOf, type Reply } from './offline-engine'
 import { PROMPT_VERSION, buildSystemPrompt } from './prompts'
 import { TOOL_SPECS, isToolName, llmToolDefinitions } from './specs'
-import { currencyOf, errorText } from './support'
+import { currencyOf, errorText, moneyCopy } from './support'
 import { addNotice, trace, type Turn } from './turn'
 import { createTaskDraft, missingDraftFields, supportsTaskDraft, taskDraftNeedsDetails, taskDraftReply } from './task-drafts'
 import { composeReply, suggestionsFor } from './voice'
+import { reasonIn } from './voice-i18n'
 
 /**
  * The LLM engine: the model may only PROPOSE tool calls; each one goes through the same policy gate as the
@@ -255,11 +257,11 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
   }
   const draft = draftForTurn(host, turn)
   if (draft) text = taskDraftReply(host, draft, draft.changedFields.length > 0)
-  const grounding = (reply: string) => checkGrounding(reply, [turn.sources, userText], currencyOf(state), { moneyOnly: general })
+  const grounding = (reply: string) => checkGrounding(reply, [turn.sources, userText], currencyOf(state), { moneyOnly: general, ...(general ? {} : { roleSources: reads }) })
   const report = grounding(text)
-  trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Ungrounded numbers: ${report.ungrounded.join(', ')}`, report)
+  trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Grounding corrections: ${[...report.ungrounded, ...(report.misassigned ?? []), ...(report.contradictions ?? [])].join(', ')}`, report)
   if (!report.ok) text = repairGrounding(host, turn, text, report, reads, (reply) => grounding(reply).ok)
-  text = guardClaims(host, turn, text)
+  if (!general) text = guardClaims(host, turn, text, reads)
   const intent = reads[0] ? TOOL_INTENT[reads[0].tool] ?? 'unknown' : 'unknown'
   return { text, intent, suggestions: general ? [] : suggestionsFor(intent), grounding: report, ...(own.via ? { via: own.via } : {}), ...(rich ? { rich: true } : {}) }
 }
@@ -273,15 +275,58 @@ function draftForTurn(host: AgentHost, turn: Turn) {
 }
 
 function repairGrounding(host: AgentHost, turn: Turn, text: string, report: GroundingReport, reads: ReadResult[], isGrounded: (reply: string) => boolean): string {
-  host.audit('system', 'grounding_violation', 'The model\'s reply contained numbers that no tool returned; corrected before showing it', {
-    ungrounded: report.ungrounded, checked: report.checked, engine: 'llm', turnId: turn.id,
+  const misassigned = report.misassigned ?? []
+  const contradictions = report.contradictions ?? []
+  const issues = [...report.ungrounded, ...misassigned, ...contradictions]
+  const roleOnly = report.ungrounded.length === 0
+  host.audit('system', 'grounding_violation', roleOnly ? 'The model assigned a figure to the wrong field or contradicted a tool verdict; corrected before showing it' : 'The model\'s reply contained numbers that no tool returned; corrected before showing it', {
+    ungrounded: report.ungrounded, misassigned, contradictions, checked: report.checked, engine: 'llm', turnId: turn.id,
   })
-  const stripped = withoutUngrounded(text, report.ungrounded)
+  const stripped = withoutUngrounded(text, issues)
   // fail closed: what is left is checked again (a number kept inside a code block of a money answer still counts)
-  const fixed = stripped.replace(/\s+/g, '').length >= 20 && isGrounded(stripped) ? stripped : offlineSummary(host, turn, reads)
-  addNotice(turn, 'info', 'Unverified number removed', `I removed ${report.ungrounded.join(', ')} from my answer because none of your data backs it up.`, 'grounding')
-  trace(turn, 'grounding', fixed === stripped ? 'Ungrounded sentences removed' : 'Reply replaced with the on-device answer', { removed: report.ungrounded })
+  let fixed = stripped.replace(/\s+/g, '').length >= 20 && isGrounded(stripped) ? stripped : offlineSummary(host, turn, reads)
+  if (contradictions.length) fixed = withToolVerdict(fixed, reads, turn.lang ?? 'en')
+  if (misassigned.length) fixed = withCategoryFact(host, fixed, reads, turn.lang ?? 'en')
+  addNotice(
+    turn,
+    'info',
+    roleOnly ? 'Money detail corrected' : 'Unverified number removed',
+    roleOnly ? `I corrected ${issues.join(', ')} because it did not match the tool result or card.` : `I removed ${issues.join(', ')} from my answer because none of your data backs it up.`,
+    'grounding',
+  )
+  trace(turn, 'grounding', fixed === stripped ? 'Incorrect sentences removed' : 'Reply replaced with the on-device answer', { removed: issues, misassigned, contradictions })
   return fixed
+}
+
+function withCategoryFact(host: AgentHost, text: string, reads: ReadResult[], lang: 'en' | 'zh' | 'id'): string {
+  const breakdown = [...reads].reverse().find((r) => r.tool === 'get_spending_breakdown')
+  if (!breakdown || !breakdown.data || typeof breakdown.data !== 'object' || /biggest category|kategori terbesar|最大类别/i.test(text)) return text
+  const categories = (breakdown.data as { categories?: unknown }).categories
+  if (!Array.isArray(categories) || !categories.length) return text
+  const top = categories[0]
+  if (!top || typeof top !== 'object') return text
+  const row = top as { label?: unknown; category?: unknown; spent?: unknown }
+  if (typeof row.spent !== 'number') return text
+  const label = typeof row.label === 'string' ? row.label : typeof row.category === 'string' ? row.category : 'Other'
+  const amount = moneyCopy(host.state())(row.spent)
+  const summary = lang === 'zh' ? `本月最大类别是${label}，为${amount}。` : lang === 'id' ? `Kategori terbesarmu bulan ini adalah ${label}, sebesar ${amount}.` : `Your biggest category this month is ${label} at ${amount}.`
+  return `${summary} ${text}`
+}
+
+function withToolVerdict(text: string, reads: ReadResult[], lang: 'en' | 'zh' | 'id'): string {
+  const affordability = [...reads].reverse().find((r) => r.tool === 'check_affordability')
+  if (affordability && affordability.data && typeof affordability.data === 'object') {
+    const verdict = (affordability.data as { verdict?: unknown }).verdict
+    if (verdict === 'skip' && !/\bskip\b|跳过|lewati/i.test(text)) return `${lang === 'zh' ? '这次最好先跳过。' : lang === 'id' ? 'Sebaiknya lewati dulu untuk sekarang.' : 'Better skip it for now.'} ${text}`
+    if (verdict === 'think' && !/\bthink\b|考虑|pikir/i.test(text)) return `${lang === 'zh' ? '这次需要再考虑一下。' : lang === 'id' ? 'Yang ini perlu dipikirkan dulu.' : 'This one needs a think first.'} ${text}`
+    if (verdict === 'go' && !/\bgo\b|可以|boleh/i.test(text)) return `${lang === 'zh' ? '检查结果是可负担。' : lang === 'id' ? 'Hasil ceknya boleh.' : 'The affordability check says go.'} ${text}`
+  }
+  const overview = [...reads].reverse().find((r) => r.tool === 'get_overview')
+  if (!overview || !overview.data || typeof overview.data !== 'object') return text
+  const status = (overview.data as { status?: unknown }).status
+  if ((status === 'over' || status === 'pace_over') && !/\bover budget\b|超出预算|melebihi anggaran/i.test(text)) return `${lang === 'zh' ? '这个月超出预算了。' : lang === 'id' ? 'Bulan ini melebihi anggaran.' : 'You are over budget.'} ${text}`
+  if ((status === 'under' || status === 'on_track') && !/\bon target\b|\bon track\b|达标|tepat sasaran/i.test(text)) return `${lang === 'zh' ? '这个月目前达标。' : lang === 'id' ? 'Bulan ini masih tepat sasaran.' : 'You are on target.'} ${text}`
+  return text
 }
 
 /**
@@ -303,11 +348,42 @@ export function withoutUngrounded(text: string, ungrounded: readonly string[]): 
   return out.replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/** The model must never claim a pending action happened. */
-function guardClaims(host: AgentHost, turn: Turn, text: string): string {
-  const waiting = turn.proposals.map((id) => host.state().pending.find((p) => p.id === id)).filter((p) => p?.status === 'pending')
-  if (!waiting.length || /approv|card|confirm|PIN/i.test(text)) return text
-  return `${text} Nothing happens until you approve it on the card.`
+function guardClaims(host: AgentHost, turn: Turn, text: string, reads: ReadResult[]): string {
+  const proposals = turn.proposals.map((id) => host.state().pending.find((p) => p.id === id)).filter((p) => p !== undefined)
+  const lang = turn.lang ?? 'en'
+  const mismatch = proposals.find((p) => p.decision.ruleIds.includes('P-REQUEST-MISMATCH'))
+  if (mismatch) {
+    const reason = mismatch.decision.reasons[0] ?? (lang === 'zh' ? 'AI 提议的内容与你的要求不符。' : lang === 'id' ? 'Detail yang diajukan AI tidak cocok dengan permintaanmu.' : "The AI's proposed details do not match your request.")
+    addNotice(turn, 'warn', lang === 'zh' ? '请核对 AI 的提议' : lang === 'id' ? 'Periksa usulan AI' : 'Check the AI proposal', reason, `request-mismatch:${mismatch.id}`)
+    trace(turn, 'grounding', 'Reply replaced because the proposed arguments do not match the request', { pendingId: mismatch.id })
+    return lang === 'zh' ? `${reason} 只有确实符合你的意思时，才能在卡片上批准。` : lang === 'id' ? `${reason} Setujui di kartu hanya jika memang itu yang kamu maksud.` : `${reason} Approve it on the card only if it is what you meant.`
+  }
+  const executed = proposals.filter((p) => p.status === 'executed').map((p) => p.call.tool)
+  const guarded = guardCompletionClaims(text, executed)
+  const waiting = proposals.filter((p) => p.status === 'pending')
+  let next = guarded.removed.length && /^(?:done|beres|selesai|完成|好了|已搞定)[!.。！]?$/i.test(guarded.text) ? '' : guarded.text
+  if (guarded.removed.length) {
+    host.audit('system', 'claim_guard', 'Removed a completion claim with no matching executed action', { claims: guarded.removed, engine: 'llm', turnId: turn.id })
+    addNotice(
+      turn,
+      'warn',
+      lang === 'zh' ? '未完成的操作说明已更正' : lang === 'id' ? 'Klaim tindakan yang belum terjadi dihapus' : 'Unverified completion claim removed',
+      lang === 'zh' ? '回复提到了本轮没有完成的操作，我已删除那句。请以卡片和实际结果为准。' : lang === 'id' ? 'Jawaban AI mengaku melakukan tindakan yang tidak terjadi. Bagian itu kuhapus; cek kartu dan hasil sebenarnya.' : 'The AI claimed an action that did not happen. I removed that claim; check the card and actual result.',
+      'claim_guard',
+    )
+    trace(turn, 'grounding', 'Unsupported completion claim removed', { claims: guarded.removed })
+  }
+  if (!next && guarded.removed.length) {
+    const latest = proposals.at(-1)
+    if (latest?.status === 'pending') {
+      next = lang === 'zh' ? '我已经准备好了。请查看下面的卡片；你批准之前不会执行任何操作。' : lang === 'id' ? 'Sudah kusiapkan. Cek kartu di bawah; tidak ada yang terjadi sebelum kamu menyetujuinya.' : 'I’ve prepared that for you. Check the card below; nothing happens until you approve it.'
+    } else if (latest && (latest.status === 'denied' || latest.status === 'failed')) {
+      const reason = reasonIn(latest.error ?? latest.decision.reasons[0], latest.decision.ruleIds, lang)
+      next = lang === 'zh' ? `我没能完成这个操作。${reason ?? '它被安全规则阻止了'}。` : lang === 'id' ? `Aku tidak bisa menyelesaikan tindakan itu. ${reason ?? 'Aturan keamanan memblokirnya'}.` : `I couldn’t complete that action. ${reason ?? 'The security rules blocked it.'}`
+    } else next = offlineSummary(host, turn, reads)
+  }
+  if (!waiting.length || /approv|card|confirm|PIN|批准|卡片|setuju|kartu/i.test(next)) return next
+  return lang === 'zh' ? `${next} 你在卡片上批准之前，不会执行任何操作。` : lang === 'id' ? `${next} Tidak ada yang terjadi sebelum kamu menyetujuinya di kartu.` : `${next} Nothing happens until you approve it on the card.`
 }
 
 /** A number-safe reply built from this turn's tool results (closest intent), or an honest empty-reply prompt. */

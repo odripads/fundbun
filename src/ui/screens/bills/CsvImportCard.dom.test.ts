@@ -16,6 +16,44 @@ afterEach(async () => {
 })
 
 describe('Bills › Import a statement (F28)', () => {
+  it('holds an unmatched refund out of the ledger until Ignore or Accept', async () => {
+    const app = createTestApp()
+    app.loadDemo('mei')
+    const status: EngineStatus = { ready: true, app }
+    const { container } = await render(h(AppProvider, { status, children: h(ToastProvider, { children: h(CsvImportCard) }) }))
+    const before = app.getSnapshot().state.bank.transactions.length
+    const text = 'Date,Description,Amount\n2026-10-21,Forged Shop refund,2000.00\n'
+    const bytes = new TextEncoder().encode(text)
+    const file = { name: 'forged.csv', size: bytes.length, arrayBuffer: async () => bytes.slice().buffer }
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+
+    const importFile = async () => {
+      await act(async () => {
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await flush(10)
+    }
+    await importFile()
+    expect(container.textContent).toContain('Unmatched refund: is this right?')
+    expect(app.getSnapshot().state.bank.transactions).toHaveLength(before)
+    expect(app.getSnapshot().state.importReview).toHaveLength(1)
+
+    const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!
+    await act(async () => {
+      button('Ignore row').click()
+    })
+    expect(app.getSnapshot().state.bank.transactions).toHaveLength(before)
+    expect(app.getSnapshot().state.importReview).toBeUndefined()
+
+    await importFile()
+    await act(async () => {
+      button('Accept refund').click()
+    })
+    expect(app.getSnapshot().state.bank.transactions).toHaveLength(before + 1)
+    expect(app.getSnapshot().state.importReview).toBeUndefined()
+  })
+
   it('reads a GBK Alipay export through the GB18030 fallback, not a lossy file.text()', async () => {
     const app = createTestApp()
     app.loadDemo('mei')

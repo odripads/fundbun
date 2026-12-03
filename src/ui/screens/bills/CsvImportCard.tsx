@@ -1,9 +1,10 @@
 import { CircleCheck, FileSpreadsheet, TriangleAlert, Upload } from 'lucide-react'
 import { useRef, useState, type ChangeEvent } from 'react'
+import { fmt } from '../../../core/money'
 import { Button, useToast } from '../../components/ds'
 import { readCsvFile } from '../../lib/csvFile'
-import { errorText, useApp } from '../../state'
-import { importSummary, MAX_CSV_BYTES, type ImportOutcome } from './billsView'
+import { errorText, useApp, useSnapshot } from '../../state'
+import { importReviewCopy, importSummary, MAX_CSV_BYTES, type ImportOutcome } from './billsView'
 import { SECTION_IDS } from './jump'
 import { href } from '../../router'
 import styles from './csv.module.css'
@@ -11,6 +12,8 @@ import styles from './csv.module.css'
 /** Bring in a bank / WeChat Pay / Alipay CSV so Bun can spot more bills and subscriptions. Parsed on-device. */
 export function CsvImportCard() {
   const app = useApp()
+  const review = useSnapshot((s) => s.state.importReview)
+  const lang = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('id') ? 'id' : 'en'
   const toast = useToast()
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
@@ -78,6 +81,22 @@ export function CsvImportCard() {
           </div>
         </div>
       ) : null}
+      {review?.map((item) => {
+        const copy = importReviewCopy(item.reason, lang)
+        return (
+          <div className={styles.review} key={item.id} role="group" aria-label={copy.title}>
+            <div>
+              <p className={styles.reviewTitle}>{copy.title}</p>
+              <p className={styles.reviewMeta}>{item.transaction.date} · {item.transaction.merchant} · {fmt(item.transaction.amount, item.transaction.currency)}</p>
+              <p className={styles.resultBody}>{copy.body}</p>
+            </div>
+            <div className={styles.reviewActions}>
+              <Button size="sm" variant="secondary" onClick={() => app.resolveImportReview(item.id, true)}>{copy.accept}</Button>
+              <Button size="sm" variant="ghost" onClick={() => app.resolveImportReview(item.id, false)}>{copy.ignore}</Button>
+            </div>
+          </div>
+        )
+      })}
     </section>
   )
 }

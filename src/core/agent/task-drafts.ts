@@ -20,6 +20,8 @@ export interface TaskDraftField {
   kind: TaskFieldKind
   required: boolean
   labels: Record<Lang, string>
+  /** kept for the policy gate but never shown or asked for (e.g. where a logged purchase came from) */
+  hidden?: boolean
 }
 
 const field = (key: string, kind: TaskFieldKind, required: boolean, en: string, zh: string, id: string): TaskDraftField => ({
@@ -37,7 +39,7 @@ const FIELDS: Record<TaskDraftTool, TaskDraftField[]> = {
     field('merchant', 'text', true, 'Shop or service', '商家', 'Toko atau layanan'), AMOUNT,
     field('date', 'date', true, 'Purchase date', '消费日期', 'Tanggal pembelian'),
     field('category', 'category', true, 'Category', '类别', 'Kategori'),
-    field('source', 'source', true, 'Source', '来源', 'Sumber'),
+    { ...field('source', 'source', true, 'Source', '来源', 'Sumber'), hidden: true },
   ],
   create_tripwire: [
     field('kind', 'tripwireKind', true, 'Tripwire type', '警戒线类型', 'Jenis tripwire'),
@@ -68,6 +70,11 @@ const DRAFT_TOOLS = new Set<string>(Object.keys(FIELDS))
 
 export function supportsTaskDraft(tool: string): tool is TaskDraftTool {
   return DRAFT_TOOLS.has(tool)
+}
+
+/** Fields the user sees and edits on the card (internal ones such as a purchase's source are left out). */
+export function visibleDraftFields(tool: TaskDraftTool): TaskDraftField[] {
+  return FIELDS[tool].filter((f) => !f.hidden)
 }
 
 export function taskDraftFields(tool: TaskDraftTool): TaskDraftField[] {
@@ -127,6 +134,8 @@ export interface DraftInput {
 export function createTaskDraft(host: AgentHost, turn: Turn, input: DraftInput): TaskDraft {
   const now = host.now()
   const args = cleanArgs(input.tool, input.args)
+  // a purchase typed into the chat came from the chat; an AI that read an email or receipt says so itself
+  if (input.tool === 'log_spending' && !present(args.source)) args.source = 'chat'
   const draft: TaskDraft = {
     id: uid('td'), tool: input.tool, intent: input.intent, args, proposedBy: input.proposedBy, lang: input.lang,
     createdAt: now, updatedAt: now, expiresAt: addMinutes(now, TASK_DRAFT_TTL_MIN),
@@ -185,7 +194,7 @@ function valueText(host: AgentHost, draft: TaskDraft, key: string, value: unknow
 
 function namedValues(host: AgentHost, draft: TaskDraft, keys: string[]): string[] {
   return keys.map((key) => {
-    const f = taskDraftFields(draft.tool).find((x) => x.key === key)
+    const f = visibleDraftFields(draft.tool).find((x) => x.key === key)
     const value = valueText(host, draft, key, draft.args[key])
     return f && value ? `${taskDraftFieldLabel(f, draft.lang)}: ${value}` : ''
   }).filter(Boolean)

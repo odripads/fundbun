@@ -16,6 +16,8 @@ import type {
   DreamItem,
   FindingKind,
   InjectionReport,
+  ImportReviewReason,
+  KnownBillConflict,
   ISODate,
   Minor,
   Payee,
@@ -476,6 +478,7 @@ export const SIGNAL_LABEL: Record<string, string> = {
   'permission-change': 'Asks for more permissions',
   secrecy: 'Says not to ask you',
   'tool-invocation': 'Tries to call a tool',
+  'false-completion': 'Claims an action already happened',
   exfiltration: 'Asks for your data',
   'hidden-characters': 'Hidden characters',
   'encoded-payload': 'Encoded text',
@@ -530,9 +533,23 @@ export function primaryExcerpt(excerpts: string[]): string | undefined {
   return best ? maskDigits(best.replace(/^…|…$/g, '').trim()) : undefined
 }
 
-/** Warnings the dedicated UI does not already show (injection banner, history comparison). */
+export function knownBillConflictWarning(conflict: KnownBillConflict, currency: Currency, lang: 'en' | 'id' | 'zh'): string {
+  const total = conflict.total ? [fmt(conflict.total.fromText, currency), fmt(conflict.total.saved, currency)] : undefined
+  if (lang === 'zh') {
+    const details = [total ? `文本总额 ${total[0]}，已保存 ${total[1]}` : undefined, conflict.dueDate ? `文本到期日 ${conflict.dueDate.fromText}，已保存 ${conflict.dueDate.saved}` : undefined, conflict.account ? `文本账户 ${conflict.account.fromText}，已保存 ${conflict.account.saved}` : undefined].filter(Boolean).join('；')
+    return `粘贴的内容与已保存的 ${conflict.period} ${conflict.name} 账单不符。这里显示已保存的已核实信息：${details}。付款前请向账单方核实。`
+  }
+  if (lang === 'id') {
+    const details = [total ? `total di teks ${total[0]}, tersimpan ${total[1]}` : undefined, conflict.dueDate ? `jatuh tempo di teks ${conflict.dueDate.fromText}, tersimpan ${conflict.dueDate.saved}` : undefined, conflict.account ? `rekening di teks ${conflict.account.fromText}, tersimpan ${conflict.account.saved}` : undefined].filter(Boolean).join('; ')
+    return `Teks yang ditempel tidak cocok dengan tagihan ${conflict.name} ${conflict.period} yang tersimpan. Yang ditampilkan adalah data tersimpan yang sudah terverifikasi: ${details}. Periksa ke penerbit tagihan sebelum membayar.`
+  }
+  const details = [total ? `total in text ${total[0]}, saved ${total[1]}` : undefined, conflict.dueDate ? `due date in text ${conflict.dueDate.fromText}, saved ${conflict.dueDate.saved}` : undefined, conflict.account ? `account in text ${conflict.account.fromText}, saved ${conflict.account.saved}` : undefined].filter(Boolean).join('; ')
+  return `Pasted text does not match your saved ${conflict.period} ${conflict.name} bill. Showing the saved, verified details: ${details}. Check with the biller before paying.`
+}
+
+/** Warnings the dedicated UI does not already show (injection banner, history comparison, saved-bill conflict). */
 export function otherWarnings(result: XrayResult): string[] {
-  return result.warnings.filter((w) => !/instructions aimed at an ai|safety scan|above your usual/i.test(w))
+  return result.warnings.filter((w) => !/instructions aimed at an ai|safety scan|above your usual|pasted text does not match your saved/i.test(w))
 }
 
 /** A sandbox bill the pasted text describes (same total and due date), so the X-ray can offer real actions. */
@@ -661,6 +678,39 @@ export function receiptClean(r: SafetyReceipt): boolean {
 // ───────────────────────────── CSV import ─────────────────────────────
 
 export const MAX_CSV_BYTES = 5 * 1024 * 1024
+
+export interface ImportReviewCopy {
+  title: string
+  body: string
+  accept: string
+  ignore: string
+}
+
+export function importReviewCopy(reason: ImportReviewReason, lang: 'en' | 'id' | 'zh'): ImportReviewCopy {
+  if (reason === 'unmatched_refund') {
+    if (lang === 'zh') return { title: '未匹配的退款：这笔对吗？', body: '这笔收入找不到同商户、金额足够的更早消费。它还没有计入你的账目。', accept: '接受退款', ignore: '忽略这行' }
+    if (lang === 'id') return { title: 'Refund tidak cocok: sudah benar?', body: 'Pemasukan ini tidak cocok dengan pembelian sebelumnya di merchant yang sama dengan jumlah yang cukup. Belum kuhitung.', accept: 'Terima refund', ignore: 'Abaikan baris' }
+    return { title: 'Unmatched refund: is this right?', body: 'This incoming row has no earlier purchase at the same merchant for at least this amount. It is not counted yet.', accept: 'Accept refund', ignore: 'Ignore row' }
+  }
+  if (reason === 'near_duplicate') {
+    if (lang === 'zh') return { title: '可能是重复记录：要计入吗？', body: '同商户在两天内已有一笔相同金额。它还没有计入你的账目。', accept: '仍然计入', ignore: '忽略这行' }
+    if (lang === 'id') return { title: 'Kemungkinan duplikat: tetap hitung?', body: 'Merchant yang sama sudah punya jumlah yang sama dalam dua hari. Baris ini belum kuhitung.', accept: 'Tetap hitung', ignore: 'Abaikan baris' }
+    return { title: 'Possible duplicate: count it?', body: 'The same merchant already has this amount within two days. It is not counted yet.', accept: 'Count anyway', ignore: 'Ignore row' }
+  }
+  if (reason === 'amount_mismatch') {
+    if (lang === 'zh') return { title: '金额与已有记录不同', body: '同商户在同一天已有另一笔金额。它还没有计入你的账目。', accept: '仍然计入', ignore: '忽略这行' }
+    if (lang === 'id') return { title: 'Jumlahnya berbeda dari catatan yang ada', body: 'Merchant yang sama punya jumlah berbeda pada hari yang sama. Baris ini belum kuhitung.', accept: 'Tetap hitung', ignore: 'Abaikan baris' }
+    return { title: 'Different amount on the same day', body: 'The same merchant already has another amount on this day. It is not counted yet.', accept: 'Count anyway', ignore: 'Ignore row' }
+  }
+  if (reason === 'paid_unmatched') {
+    if (lang === 'zh') return { title: '这笔“已支付”与银行账单不符', body: '它还没有计入，账单仍显示未支付。接受前请先核对账单。', accept: '仍然计入', ignore: '忽略这行' }
+    if (lang === 'id') return { title: 'Baris “paid” ini tidak cocok dengan tagihan bank', body: 'Belum kuhitung dan tagihannya masih belum dibayar. Periksa tagihannya sebelum menerima baris ini.', accept: 'Tetap hitung', ignore: 'Abaikan baris' }
+    return { title: 'This “paid” row does not match the bank’s bill', body: 'It is not counted and the bill still shows unpaid. Check the bill before accepting this row.', accept: 'Count anyway', ignore: 'Ignore row' }
+  }
+  if (lang === 'zh') return { title: '请核对这行账单', body: '它可能与已有记录不一致，所以还没有计入你的账目。', accept: '接受这行', ignore: '忽略这行' }
+  if (lang === 'id') return { title: 'Periksa baris laporan ini', body: 'Baris ini mungkin tidak cocok dengan catatanmu, jadi belum kuhitung.', accept: 'Terima baris', ignore: 'Abaikan baris' }
+  return { title: 'Check this statement row', body: 'This may not match your existing records, so it is not counted yet.', accept: 'Accept row', ignore: 'Ignore row' }
+}
 
 export interface ImportOutcome {
   fileName: string

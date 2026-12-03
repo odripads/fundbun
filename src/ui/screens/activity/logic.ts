@@ -22,7 +22,7 @@ const AGENT_TYPES: ReadonlySet<AuditType> = new Set([
   'tool_call', 'action_confirmed', 'action_rejected', 'action_executed', 'action_failed', 'action_undone', 'action_denied',
 ])
 const SECURITY_TYPES: ReadonlySet<AuditType> = new Set([
-  'injection_detected', 'circuit_breaker', 'kill_switch', 'mandate_changed', 'step_up_failed', 'grounding_violation',
+  'injection_detected', 'circuit_breaker', 'kill_switch', 'mandate_changed', 'step_up_failed', 'grounding_violation', 'claim_guard',
   'sensitive_request_refused', 'consent', 'data_export', 'data_wiped', 'llm_request',
 ])
 
@@ -81,6 +81,7 @@ const TYPE_LABEL: Record<AuditType, string> = {
   kill_switch: 'Kill switch',
   injection_detected: 'Injection',
   grounding_violation: 'Grounding',
+  claim_guard: 'Claim guard',
   llm_request: 'LLM request',
   llm_response: 'LLM reply',
   data_import: 'Import',

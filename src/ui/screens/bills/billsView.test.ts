@@ -18,8 +18,10 @@ import {
   flaggedLines,
   groupBills,
   heroLine,
+  importReviewCopy,
   importSummary,
   isOpen,
+  knownBillConflictWarning,
   maskDigits,
   matchBill,
   moodFor,
@@ -456,6 +458,56 @@ describe('copy', () => {
     expect(moodFor(mei.derived.findings)).toBe('worried')
     expect(moodFor(arif.derived.findings)).toBe('calm')
     expect(moodFor([])).toBe('happy')
+  })
+
+  it('explains an unmatched refund in English, Indonesian and Chinese', () => {
+    expect(importReviewCopy('unmatched_refund', 'en')).toMatchObject({ title: 'Unmatched refund: is this right?', accept: 'Accept refund', ignore: 'Ignore row' })
+    expect(importReviewCopy('unmatched_refund', 'id').title).toBe('Refund tidak cocok: sudah benar?')
+    expect(importReviewCopy('unmatched_refund', 'zh').title).toBe('未匹配的退款：这笔对吗？')
+  })
+
+  it('explains duplicate, amount and paid-row reviews in all three languages', () => {
+    for (const reason of ['near_duplicate', 'amount_mismatch', 'paid_unmatched'] as const) {
+      for (const lang of ['en', 'id', 'zh'] as const) {
+        const copy = importReviewCopy(reason, lang)
+        expect(copy.title.length).toBeGreaterThan(0)
+        expect(copy.body.length).toBeGreaterThan(0)
+        expect(copy.accept.length).toBeGreaterThan(0)
+        expect(copy.ignore.length).toBeGreaterThan(0)
+      }
+    }
+    expect(importReviewCopy('near_duplicate', 'en').title).toBe('Possible duplicate: count it?')
+    expect(importReviewCopy('amount_mismatch', 'id').title).toBe('Jumlahnya berbeda dari catatan yang ada')
+    expect(importReviewCopy('paid_unmatched', 'zh').accept).toBe('仍然计入')
+  })
+
+  it('has localised actions for duplicates, edited amounts and contradictory paid rows', () => {
+    for (const reason of ['near_duplicate', 'amount_mismatch', 'paid_unmatched'] as const) {
+      for (const lang of ['en', 'id', 'zh'] as const) {
+        const copy = importReviewCopy(reason, lang)
+        expect(copy.title.length).toBeGreaterThan(8)
+        expect(copy.accept.length).toBeGreaterThan(3)
+        expect(copy.ignore.length).toBeGreaterThan(3)
+      }
+    }
+    expect(importReviewCopy('near_duplicate', 'en').title).toBe('Possible duplicate: count it?')
+    expect(importReviewCopy('amount_mismatch', 'id').title).toBe('Jumlahnya berbeda dari catatan yang ada')
+    expect(importReviewCopy('paid_unmatched', 'zh').title).toBe('这笔“已支付”与银行账单不符')
+  })
+
+  it('warns about saved-bill conflicts in English, Indonesian and Chinese', () => {
+    const conflict = {
+      billId: 'power_sep',
+      name: 'Shenzhen Power Supply',
+      period: '2026-09',
+      total: { fromText: 148_620, saved: 48_620 },
+      dueDate: { fromText: '2026-10-24', saved: '2026-10-28' },
+      account: { fromText: '•••• 2333', saved: '•••• 0458' },
+    }
+    expect(knownBillConflictWarning(conflict, 'CNY', 'en')).toContain('Showing the saved, verified details: total in text ¥1,486.20, saved ¥486.20')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'id')).toContain('Yang ditampilkan adalah data tersimpan yang sudah terverifikasi')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'zh')).toContain('这里显示已保存的已核实信息')
+    expect(knownBillConflictWarning(conflict, 'CNY', 'zh')).toContain('•••• 2333')
   })
 
   it('summarises a CSV import for the toast', () => {

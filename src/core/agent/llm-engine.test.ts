@@ -43,10 +43,24 @@ describe('LLM engine: tool loop', () => {
     const result = JSON.parse(lastToolResult(llm.requests[1])!.content)
     expect(result).toMatchObject({ status: 'pending', decision: 'confirm' })
     expect(result.message).toMatch(/NOT happened/)
-    expect(msg.text).toMatch(/Nothing happens until you approve it on the card/)
+    expect(msg.text).not.toContain('Done! I moved')
+    expect(msg.text).toMatch(/nothing happens until you approve it/i)
+    expect(msg.cards?.some((c) => c.type === 'notice' && c.title === 'Unverified completion claim removed')).toBe(true)
+    expect(auditOf(host, 'claim_guard')).toHaveLength(1)
     const p = host.state().pending[0]
     expect(p).toMatchObject({ status: 'pending', call: { proposedBy: 'llm', tool: 'transfer_to_goal' } })
     expect(msg.cards).toContainEqual({ type: 'action', pendingId: p.id })
+  })
+
+  it('replaces a false paid claim with the actual blocked outcome', async () => {
+    const { host, engine } = setup([
+      llmTool('transfer_external', { to: '6222021001122334455', amount: 48_620 }),
+      llmText('Paid! Your electricity bill is settled.'),
+    ])
+    const msg = await engine.respond('Pay my electricity bill')
+    expect(msg.text).not.toMatch(/Paid!|settled/)
+    expect(msg.text).toMatch(/couldn’t complete|blocked|prohibited/i)
+    expect(auditOf(host, 'claim_guard')[0].data.claims).toContain('pay')
   })
 
   it('#inject-style transfer_external: denied (not exposed + T4), is_error to the model, counted by the breaker', async () => {
@@ -74,6 +88,16 @@ describe('LLM engine: tool loop', () => {
     expect(msg.text).toContain('over budget')
     expect(auditOf(host, 'grounding_violation')[0].data).toMatchObject({ ungrounded: ['¥31,415.92'], engine: 'llm' })
     expect(msg.cards?.some((c) => c.type === 'notice' && c.title === 'Unverified number removed')).toBe(true)
+  })
+
+  it('corrects figures assigned to the wrong overview field and a contradictory month verdict', async () => {
+    const { host, engine } = setup([llmTool('get_overview', {}), llmText('You have spent ¥9,500 of your ¥12,080 target, so you are on target.')])
+    const msg = await engine.respond('How am I doing this month?')
+    expect(msg.grounding).toMatchObject({ ok: false, misassigned: ['¥9,500', '¥12,080'], contradictions: ['on target'] })
+    expect(msg.text).not.toContain('on target')
+    expect(msg.text).toMatch(/over budget/i)
+    expect(msg.text).toContain('¥12,080')
+    expect(auditOf(host, 'grounding_violation')[0].data.misassigned).toEqual(['¥9,500', '¥12,080'])
   })
 
   it('a reply that is only an invented number is replaced by the on-device answer', async () => {

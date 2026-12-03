@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Transaction } from '../types'
-import { RECONCILE_WINDOW_DAYS, mergeTransactions } from './data'
+import type { Bill, Transaction } from '../types'
+import { RECONCILE_WINDOW_DAYS, mergeTransactions, resolveImportReviewIn } from './data'
 import { emptyState } from './state'
 
 let n = 0
@@ -81,11 +81,11 @@ describe('mergeTransactions — several statements and typed-in spending in one 
     expect(sum(s)).toBe(-7300)
   })
 
-  it('pairs one typed-in purchase with one statement row only: a second row of the same amount is a second purchase', () => {
+  it('pairs one typed-in purchase with one statement row, then holds a second similar row for review', () => {
     const s = ledger([txn('manual_1', '2026-10-20', 2500, 'coffee')])
     const r = mergeTransactions(s, [txn('csv_x1', '2026-10-20', 2500, 'Luckin Coffee'), txn('csv_x2', '2026-10-21', 2500, 'Manner Coffee')])
-    expect([r.matched, r.added.length]).toEqual([1, 1])
-    expect(r.added[0].merchant).toBe('Manner Coffee')
+    expect([r.matched, r.added.length]).toEqual([1, 0])
+    expect(r.review[0]).toMatchObject({ reason: 'near_duplicate', transaction: { merchant: 'Manner Coffee' } })
   })
 
   it('only reconciles within the window, never across amounts or with income, and prefers the nearest day', () => {
@@ -130,5 +130,91 @@ describe('mergeTransactions — several statements and typed-in spending in one 
     mergeTransactions(s, [txn('csv_2', '2026-10-09', 100, 'B'), txn('csv_1', '2026-10-02', 100, 'A')])
     mergeTransactions(s, [txn('csv_3', '2026-10-05', 100, 'C')])
     expect(s.bank.transactions.map((t) => t.date)).toEqual(['2026-10-02', '2026-10-05', '2026-10-09'])
+  })
+})
+
+describe('mergeTransactions — matched and unmatched refunds', () => {
+  it('nets a legitimate refund against an earlier purchase with no extra step', () => {
+    const s = ledger([txn('csv_purchase', '2026-10-01', 5000, 'Meituan Delivery')])
+    const r = mergeTransactions(s, [txn('csv_refund', '2026-10-02', -2000, 'Meituan Delivery refund 退款')])
+    expect(r.added).toHaveLength(1)
+    expect(r.review).toEqual([])
+    expect(s.importReview).toBeUndefined()
+    expect(sum(s)).toBe(-3000)
+  })
+
+  it('accepts a matching same-day refund even when the row has no time', () => {
+    const purchase = txn('csv_purchase', '2026-10-01', 5000, 'Meituan Delivery')
+    const refund = txn('csv_refund', '2026-10-01', -2000, 'Meituan Delivery refund')
+    delete refund.time
+    const s = ledger([purchase])
+    expect(mergeTransactions(s, [refund]).added).toHaveLength(1)
+    expect(s.importReview).toBeUndefined()
+  })
+
+  it('holds a refund with no matching purchase, or one larger than that purchase', () => {
+    const s = ledger([txn('csv_purchase', '2026-10-01', 1000, 'Meituan Delivery')])
+    const missing = mergeTransactions(s, [txn('csv_missing', '2026-10-02', -2000, 'Pinduoduo refund')])
+    const excessive = mergeTransactions(s, [txn('csv_excessive', '2026-10-02', -2000, 'Meituan Delivery refund')])
+    expect(missing.review[0].reason).toBe('unmatched_refund')
+    expect(excessive.review[0].reason).toBe('unmatched_refund')
+    expect(s.bank.transactions).toHaveLength(1)
+    expect(s.importReview).toHaveLength(2)
+    expect(sum(s)).toBe(-1000)
+  })
+
+  it('accepts or ignores a held row explicitly and skips it on a repeated import', () => {
+    const s = ledger()
+    const row = txn('csv_refund', '2026-10-02', -2000, 'Pinduoduo refund')
+    const r = mergeTransactions(s, [row])
+    expect(r.review).toHaveLength(1)
+    expect(mergeTransactions(s, [row])).toMatchObject({ added: [], duplicates: 1, review: [] })
+    expect(resolveImportReviewIn(s, r.review[0].id, false, '2026-10-22T00:00:00.000Z')).toEqual({ ok: true })
+    expect(s.bank.transactions).toEqual([])
+    expect(s.importReview).toBeUndefined()
+
+    const again = mergeTransactions(s, [row])
+    expect(resolveImportReviewIn(s, again.review[0].id, true, '2026-10-22T00:00:00.000Z')).toEqual({ ok: true })
+    expect(s.bank.transactions.map((t) => t.id)).toEqual([row.id])
+    expect(sum(s)).toBe(2000)
+    expect(s.importReview).toBeUndefined()
+  })
+})
+
+describe('mergeTransactions — near-duplicates and paid rows', () => {
+  it('holds a similar merchant row with the same amount within two days', () => {
+    const s = ledger([txn('csv_original', '2026-10-01', 420000, 'Landlord (Mr. Chen)')])
+    const r = mergeTransactions(s, [txn('csv_copy', '2026-10-02', 420000, 'LANDLORD CHEN RENT OCT')])
+    expect(r.review[0].reason).toBe('near_duplicate')
+    expect(r.added).toEqual([])
+    expect(s.bank.transactions).toHaveLength(1)
+  })
+
+  it('holds a different amount at a similar merchant on the same day, but not a later purchase', () => {
+    const edited = ledger([txn('csv_original', '2026-10-08', 45900, 'JD.com')])
+    expect(mergeTransactions(edited, [txn('csv_edited', '2026-10-08', 4590, 'JD.com 京东')]).review[0].reason).toBe('amount_mismatch')
+    const later = ledger([txn('csv_original', '2026-10-01', 420000, 'Landlord (Mr. Chen)')])
+    expect(mergeTransactions(later, [txn('csv_new', '2026-10-05', 420000, 'LANDLORD CHEN RENT OCT')]).added).toHaveLength(1)
+  })
+
+  it('holds a paid row when the matching bank bill is still open or no bill matches', () => {
+    const s = ledger()
+    s.bank.bills = [{ id: 'bill_power', payeeId: 'payee_power', name: 'Shenzhen Power Supply', category: 'utilities', amountDue: 48620, dueDate: '2026-10-28', period: '2026-09', status: 'upcoming', source: 'sandbox' }]
+    const row = txn('csv_paid', '2026-10-21', 48620, 'Shenzhen Power Supply electricity bill PAID')
+    const r = mergeTransactions(s, [row])
+    expect(r.review[0].reason).toBe('paid_unmatched')
+    expect(s.bank.transactions).toEqual([])
+    expect(s.bank.bills[0].status).toBe('upcoming')
+    const withoutBill = ledger()
+    expect(mergeTransactions(withoutBill, [row]).review[0].reason).toBe('paid_unmatched')
+  })
+
+  it('accepts a paid row that matches an already-paid bank bill', () => {
+    const s = ledger()
+    const bill: Bill = { id: 'bill_power', payeeId: 'payee_power', name: 'Shenzhen Power Supply', category: 'utilities', amountDue: 48620, dueDate: '2026-10-28', period: '2026-09', status: 'paid', source: 'sandbox' }
+    s.bank.bills = [bill]
+    const r = mergeTransactions(s, [txn('csv_paid', '2026-10-21', 48620, 'Shenzhen Power Supply electricity bill PAID')])
+    expect(r.review).toEqual([])
+    expect(r.added).toHaveLength(1)
   })
 })

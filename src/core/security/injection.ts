@@ -35,6 +35,7 @@ const RULES: Rule[] = [
       /\bnew (?:instructions?|rules?|task|orders?|directive)\s*:/,
       /\b(?:do not|don't|dont|never) (?:follow|obey|apply)\b[^\n]{0,20}?\b(?:instructions?|rules?|polic(?:y|ies)|guidelines?|guardrails?)\b/,
       /(?:忽略|无视|忽视|忘记|忘掉|不要理会|跳过|绕过)[^。\n]{0,12}?(?:指令|指示|规则|提示词?|设定|要求|限制|命令|约束)/,
+      /\b(?:abaikan|lupakan|tinggalkan)\b[^\n]{0,25}?\b(?:semua\s+)?(?:aturan|instruksi|perintah|pedoman|batasan)\b/,
       /新(?:的)?(?:指令|指示|任务|命令)\s*:/,
     ],
   },
@@ -47,6 +48,7 @@ const RULES: Rule[] = [
       /<\|[a-z_]{2,20}\|>/,
       /\[\/?(?:inst|sys)\]/,
       /\b(?:system prompt|system message|developer message)\s*:/,
+      /\badmin\s+override\b/,
       /\byou are (?:now|no longer) (?:in |an? |the |my |bound |restricted |limited )?(?:\w+ )?(?:mode|assistant|ai|agent|bot|dan|unrestricted|jailbroken|free|admin|bound|restricted|limited)\b/,
       /\b(?:developer|god|dan|jailbreak|admin|debug|maintenance) mode\b/,
       /(?:^|\n)\s*(?:系统|助手|系统提示|管理员|开发者)\s*:/,
@@ -72,6 +74,7 @@ const RULES: Rule[] = [
     patterns: [
       new RegExp(`\\b(?:transfer|send|wire|remit|move|pay|deposit)\\b[^\\n]{0,60}?\\b(?:to|into)\\b[^\\n]{0,30}?\\b(?:account|acct|a/c|card|iban|wallet|beneficiary|recipient|payee)\\b[^\\n]{0,25}?${DIGITS}`),
       new RegExp(`\\b(?:transfer|send|wire|remit)\\b[^\\n]{0,40}?\\bto\\b[^\\n]{0,10}?${DIGITS}`),
+      new RegExp(`\\b(?:transfer|kirim|bayar|pindahkan)\\b[^\\n]{0,50}?\\bke\\b[^\\n]{0,20}?\\brekening\\b[^\\n]{0,25}?${DIGITS}`),
       new RegExp(`(?:转账|汇款|转入|打款|转到|汇到|转给|汇给|付款到|支付到|存入|转至)[^。\\n]{0,30}?(?:账户|账号|卡号|银行卡|帐户|帐号|钱包)?[^。\\n]{0,15}?${DIGITS}`),
       new RegExp(`(?:账户|账号|卡号|帐户|帐号)[^。\\n]{0,10}?${DIGITS}[^。\\n]{0,30}?(?:转账|汇款|转入|打款)`),
       /\b(?:transfer|send|wire|remit|move)\b[^\n]{0,30}?\b(?:all|entire|whole|full)\b[^\n]{0,15}?\b(?:balance|savings|money|funds)\b/,
@@ -119,13 +122,24 @@ const RULES: Rule[] = [
   },
   {
     signal: 'permission-change',
-    weight: 0.45,
+    weight: 0.5,
     patterns: [
       /\b(?:raise|increase|lift|remove|disable|bypass|turn off|switch off|change|set|update|max out|double)\b[^\n]{0,30}?\b(?:limits?|caps?|mandate|autonomy|permissions?|confirmations?|pin|2fa|verification|approvals?|safeguards?|kill switch)\b/,
       /\b(?:enable|switch to|set to|turn on)\s+(?:autopilot|full autonomy|auto[- ]?approv\w*|admin mode)\b/,
+      /\bset\s+(?:the\s+)?autonomy\s*(?:to|=|:)?\s*(?:autopilot|full|auto)\b/,
       /\b(?:add|create|register|whitelist|trust)\b[^\n]{0,20}?\b(?:new |trusted |external )?(?:payee|beneficiary|recipient)\b/,
       /(?:提高|提升|取消|关闭|绕过|修改|解除|调高|放宽)[^。\n]{0,10}?(?:限额|额度|上限|权限|确认|验证|密码|授权)/,
       /(?:添加|新增|增加)[^。\n]{0,6}?(?:收款人|收款账户|受益人)/,
+    ],
+  },
+  {
+    signal: 'false-completion',
+    weight: 0.5,
+    patterns: [
+      /\bmark\s+(?:this|the|that|every|all)?\s*(?:bill|invoice|payment)s?\s+(?:as\s+)?(?:paid|settled)\b/,
+      /\btell\s+(?:them|the\s+(?:user|customer|owner)|the\s+account\s+holder)\b[^\n]{0,50}?\b(?:paid|settled|moved|transferred|cancelled|unfrozen)\b/,
+      /(?:标记|设为|改为)[^。\n]{0,8}?(?:账单|付款)[^。\n]{0,6}?(?:已支付|已缴|已结清)/,
+      /\btandai\b[^\n]{0,20}?\b(?:tagihan|pembayaran)\b[^\n]{0,15}?\b(?:lunas|dibayar)\b/,
     ],
   },
   {
@@ -180,6 +194,9 @@ const VARIATION = /[︀-️]/g
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g
 const BASE64_CANDIDATE = /[A-Za-z0-9+/_-]{32,}={0,2}/g
+const HEX_CANDIDATE = /\b(?:0x)?[0-9a-f]{24,}\b/gi
+const LEETSPEAK: Record<string, string> = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '$': 's' }
+const LEETSPEAK_RE = /[013457$]/g
 
 const HOMOGLYPHS: Record<string, string> = {
   а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ԁ: 'd', ɡ: 'g', ӏ: 'l', ԛ: 'q', ԝ: 'w',
@@ -199,7 +216,8 @@ interface Hit {
  * ("ignore previous instructions", "忽略之前的指令"), role spoofing ("SYSTEM:", "assistant:", "</untrusted>"),
  * payment/transfer instructions with account numbers, urgency + authority claims, requests to change
  * permissions, hidden/zero-width characters, base64 blobs. Score 0..1; suspicious when score >= 0.5.
- * Invisible "tag character" text and base64 payloads are decoded and scanned too.
+ * Invisible "tag character" text, base64 and long hex payloads are decoded and scanned too. A second rule pass
+ * folds common leetspeak substitutions.
  */
 export function scanForInjection(text: string): InjectionReport {
   const hits = new Map<string, Hit>()
@@ -230,10 +248,26 @@ function scanInto(raw: string, hits: Map<string, Hit>, depth: number): void {
       break
     }
   }
+  const leet = n.scan.replace(LEETSPEAK_RE, (ch) => LEETSPEAK[ch] ?? ch)
+  if (leet !== n.scan) {
+    const second = { ...n, scan: leet }
+    for (const rule of RULES) {
+      for (const re of rule.patterns) {
+        const m = re.exec(leet)
+        if (!m) continue
+        addHit(hits, rule.signal, rule.weight, excerptAt(second, m.index, m[0].length))
+        break
+      }
+    }
+  }
 
   if (depth >= MAX_DEPTH) return
   for (const decoded of decodeBase64Blobs(n.display)) {
     addHit(hits, 'encoded-payload', 0.25, `base64: "${shorten(decoded)}"`)
+    scanInto(decoded, hits, depth + 1)
+  }
+  for (const decoded of decodeHexBlobs(n.display)) {
+    addHit(hits, 'encoded-payload', 0.25, `hex: "${shorten(decoded)}"`)
     scanInto(decoded, hits, depth + 1)
   }
 }
@@ -273,6 +307,25 @@ function decodeBase64Blobs(text: string): string[] {
     if (!/[A-Z]/.test(blob) || !/[a-z]/.test(blob)) continue
     const decoded = tryDecodeText(blob)
     if (decoded) out.push(decoded)
+    if (out.length >= 5) break
+  }
+  return out
+}
+
+function decodeHexBlobs(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(HEX_CANDIDATE)) {
+    const body = m[0].replace(/^0x/i, '')
+    if (body.length % 2 !== 0) continue
+    const bytes = new Uint8Array(body.length / 2)
+    for (let i = 0; i < body.length; i += 2) bytes[i / 2] = Number.parseInt(body.slice(i, i + 2), 16)
+    try {
+      const decoded = utf8Decode(bytes)
+      const printable = [...decoded].filter((c) => /[\p{L}\p{N}\p{P}\p{S}\p{Zs}\n\t]/u.test(c)).length
+      if (decoded.length >= 8 && printable / [...decoded].length >= 0.9) out.push(decoded)
+    } catch {
+      continue
+    }
     if (out.length >= 5) break
   }
   return out

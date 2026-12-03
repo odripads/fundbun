@@ -1,4 +1,5 @@
 import { ym } from '../dates'
+import type { EmailFlag } from '../email/scan'
 import type { AppApi, Result, StorageStatus } from '../app-api'
 import { importCsv as parseCsvImport } from '../sandbox/csv'
 import { auditToJSONL } from '../security/audit'
@@ -16,6 +17,7 @@ import {
   importParsedIn,
   mergeTransactions,
   purchaseError,
+  resolveImportReviewIn,
   simulatePurchaseIn,
   type ImportSummary,
 } from './data'
@@ -89,6 +91,11 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
     }
   }
 
+  function resolveImportReview(id: string, accept: boolean): { ok: boolean } {
+    if (core.lock.locked || !store.get().profile) return { ok: false }
+    return store.mutate((draft) => resolveImportReviewIn(draft, id, accept, core.now()))
+  }
+
   function addSpending(candidates: SpendingCandidate[]): { added: number; duplicates: number } {
     const none = { added: 0, duplicates: 0 }
     if (core.lock.locked || !store.get().profile) return none
@@ -125,6 +132,17 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
         draft.checkIns = recordCheckIn(draft.checkIns, draft.bank.today).checkIns
       }
       return { added: added.length, duplicates }
+    })
+  }
+
+  function recordEmailFlags(flagged: readonly EmailFlag[]): void {
+    if (core.lock.locked || !store.get().profile || !Array.isArray(flagged) || !flagged.length) return
+    store.mutate((draft) => {
+      for (const flag of flagged) {
+        appendAudit(draft, core.now(), 'system', 'injection_detected', 'Instructions aimed at the assistant found in an email body and quarantined', {
+          source: 'email', messageId: String(flag.message.id).slice(0, 120), score: flag.report.score, signals: flag.report.signals,
+        })
+      }
     })
   }
 
@@ -348,7 +366,9 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
 
     // ── data ──
     importCsv,
+    resolveImportReview,
     addSpending,
+    recordEmailFlags,
     markBillPaid,
     unmarkBillPaid,
     checkIn,

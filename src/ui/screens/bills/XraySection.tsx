@@ -14,6 +14,7 @@ import {
   billIcon,
   displayStatus,
   flaggedLines,
+  knownBillConflictWarning,
   matchBill,
   otherWarnings,
   payAction,
@@ -354,7 +355,9 @@ function XrayCard({ result, currency, today, bills, payees, reminders, awaiting,
   const icon = billIcon({ name: result.merchant ?? '', category: result.category ?? 'other' })
   const category = result.category ? CATEGORIES[result.category].label : 'Bill'
   const meta = [result.period ? monthLabel(result.period, 'short') : null, result.maskedAccount ? `account ${result.maskedAccount}` : null].filter(Boolean).join(' · ')
-  const warnings = otherWarnings(result)
+  const lang = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh') ? 'zh' : typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('id') ? 'id' : 'en'
+  const conflict = result.knownBillConflict ? knownBillConflictWarning(result.knownBillConflict, currency, lang) : undefined
+  const warnings = [...(conflict ? [conflict] : []), ...otherWarnings(result)]
   const bill = matchBill(result, bills)
   const payee = bill ? payeeOf(bill, payees) : undefined
   const billStatus = bill ? displayStatus(bill, today) : undefined

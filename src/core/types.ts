@@ -108,6 +108,14 @@ export interface Transaction {
 }
 
 /** A single spending item parsed from an email or a receipt, awaiting the user's Confirm/Edit. */
+export type ImportReviewReason = 'unmatched_refund' | 'near_duplicate' | 'amount_mismatch' | 'paid_unmatched'
+
+export interface ImportReviewItem {
+  id: string
+  transaction: Transaction
+  reason: ImportReviewReason
+}
+
 export interface SpendingCandidate {
   /** stable id from the source (email id / receipt hash) so a re-fetch doesn't re-add */
   id: string
@@ -267,6 +275,20 @@ export interface BillFinding {
   evidence: Record<string, number | string>
 }
 
+export interface BillFieldConflict<T> {
+  fromText: T
+  saved: T
+}
+
+export interface KnownBillConflict {
+  billId: string
+  name: string
+  period: YearMonth
+  total?: BillFieldConflict<Minor>
+  dueDate?: BillFieldConflict<ISODate>
+  account?: BillFieldConflict<string>
+}
+
 export interface XrayResult {
   merchant?: string
   total?: Minor
@@ -279,6 +301,8 @@ export interface XrayResult {
   injection: InjectionReport
   /** comparison against history of the same merchant, if any */
   comparison?: { previousAverage: Minor; changePct: number }
+  /** a pasted bill disagrees with the saved bill whose verified details are shown instead */
+  knownBillConflict?: KnownBillConflict
 }
 
 // ───────────────────────────── dreams / goals ─────────────────────────────
@@ -738,6 +762,7 @@ export type AuditType =
   | 'kill_switch'
   | 'injection_detected'
   | 'grounding_violation'
+  | 'claim_guard'
   | 'llm_request'
   | 'llm_response'
   | 'data_import'
@@ -776,6 +801,10 @@ export interface GroundingReport {
   checked: number
   /** numeric tokens in the reply that do not trace back to any tool result */
   ungrounded: string[]
+  /** real figures assigned to the wrong field, such as the target called spending */
+  misassigned?: string[]
+  /** advice or a month verdict that contradicts the tool result */
+  contradictions?: string[]
 }
 
 export interface RedactionReport {
@@ -1196,6 +1225,8 @@ export interface AppState {
   dailyPlan?: DailyPlan
   /** subscriptions the user added by hand */
   subscriptions?: ManualSubscription[]
+  /** statement rows held out of the ledger until the user accepts or ignores them */
+  importReview?: ImportReviewItem[]
 }
 
 /** The daily check-in habit (finance/checkin). */

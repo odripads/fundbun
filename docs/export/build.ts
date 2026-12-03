@@ -35,7 +35,7 @@ const REPO_URL = 'https://github.com/odripads/fundbun'
 const SUBMISSION_DATE = '2026-10-20'
 const DATE_LONG = '20 October 2026'
 /** The documents were extended for the final round (section 06 of the Technical Document and its counterparts). */
-const REVISED_LONG = '26 November 2026'
+const REVISED_LONG = '29 November 2026'
 const TEAM = [
   'Team FundBun · Odri Prince Sembiring (team leader), Universitas Gadjah Mada',
   'Nadine Griselda, Universitas Airlangga',
@@ -355,7 +355,7 @@ function buildHtml(spec: DocSpec, headerTable: string, content: string, tmp: str
     `note: ${yamlString(spec.note)}`,
     'author:',
     ...TEAM.map((t) => `  - ${yamlString(t)}`),
-    `date: ${yamlString(DATE_LONG)}`,
+    `date: ${yamlString(`${DATE_LONG} · final-round update ${REVISED_LONG}`)}`,
     `repo: ${yamlString(REPO_URL)}`,
     `repo-label: ${yamlString('github.com/odripads/fundbun')}`,
     `base-url: ${yamlString(`${pathToFileURL(DOCS).href}/`)}`,

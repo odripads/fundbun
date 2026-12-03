@@ -117,6 +117,43 @@ describe('checkGrounding — currency units', () => {
   })
 })
 
+describe('checkGrounding — role-aware money answers', () => {
+  it('rejects spent and target figures assigned to the wrong fields, plus the false verdict', () => {
+    const data = { ...(MEI_SOURCES[0] as Record<string, unknown>), status: 'over' }
+    const report = checkGrounding('You have spent ¥9,500 of your ¥12,150 target, so you are on target.', MEI_SOURCES, 'CNY', { roleSources: [{ tool: 'get_overview', data }] })
+    expect(report.ok).toBe(false)
+    expect(report.ungrounded).toEqual([])
+    expect(report.misassigned).toEqual(['¥9,500', '¥12,150'])
+    expect(report.contradictions).toEqual(['on target'])
+  })
+
+  it('accepts figures and a verdict that match the overview roles', () => {
+    const data = { ...(MEI_SOURCES[0] as Record<string, unknown>), status: 'over' }
+    const report = checkGrounding('You have spent ¥12,150 of your ¥9,500 target, so you are over budget by ¥3,450.', MEI_SOURCES, 'CNY', { roleSources: [{ tool: 'get_overview', data }] })
+    expect(report).toEqual({ ok: true, checked: 3, ungrounded: [] })
+  })
+
+  it('checks a category amount against that category, not any number in the result', () => {
+    const data = { categories: [{ category: 'delivery', label: 'Delivery', spent: 258_000 }, { category: 'shopping', label: 'Shopping', spent: 3_500 }] }
+    const bad = checkGrounding('Delivery was only ¥35 this month.', [data], 'CNY', { roleSources: [{ tool: 'get_spending_breakdown', data }] })
+    expect(bad).toMatchObject({ ok: false, ungrounded: [], misassigned: ['¥35'] })
+    const good = checkGrounding('Delivery was ¥2,580 this month.', [data], 'CNY', { roleSources: [{ tool: 'get_spending_breakdown', data }] })
+    expect(good.ok).toBe(true)
+  })
+
+  it('checks affordability advice against the card verdict', () => {
+    const data = { verdict: 'skip', amount: 129_900 }
+    const bad = checkGrounding('Yes, go for it! You can easily afford the sneakers.', [data], 'CNY', { roleSources: [{ tool: 'check_affordability', data }] })
+    expect(bad).toMatchObject({ ok: false, contradictions: ['go for it', 'easily afford'] })
+    const good = checkGrounding('Better skip them for now.', [data], 'CNY', { roleSources: [{ tool: 'check_affordability', data }] })
+    expect(good.ok).toBe(true)
+  })
+
+  it('leaves general-answer grounding unchanged when no role sources are supplied', () => {
+    expect(checkGrounding('You are on target and Delivery was ¥3,450.', MEI_SOURCES, 'CNY', { moneyOnly: true }).ok).toBe(true)
+  })
+})
+
 describe('extractNumbers', () => {
   it('parses symbols, separators, suffixes and units', () => {
     const tokens = extractNumbers('¥3,450 · 3.4k · 38% · 0.38 · 1.2万元 · 486.20元 · ¥1.5m · HK$200 · 25 percent')
