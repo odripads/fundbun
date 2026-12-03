@@ -15,6 +15,7 @@ import { PROMPT_VERSION, buildSystemPrompt } from './prompts'
 import { TOOL_SPECS, isToolName, llmToolDefinitions } from './specs'
 import { currencyOf, errorText } from './support'
 import { addNotice, trace, type Turn } from './turn'
+import { createTaskDraft, missingDraftFields, supportsTaskDraft, taskDraftNeedsDetails, taskDraftReply } from './task-drafts'
 import { composeReply, suggestionsFor } from './voice'
 
 /**
@@ -169,6 +170,10 @@ function recordResponse(host: AgentHost, turn: Turn, round: number, res: LlmResp
 export function toolResult(host: AgentHost, turn: Turn, use: Extract<LlmContentBlock, { type: 'tool_use' }>, rationale: string, reads: ReadResult[]): LlmContentBlock {
   const args = use.input && typeof use.input === 'object' && !Array.isArray(use.input) ? use.input : {}
   // model prose is never stored on the call: action cards are built from structured data only
+  if (supportsTaskDraft(use.name) && taskDraftNeedsDetails(use.name, args)) {
+    const draft = createTaskDraft(host, turn, { tool: use.name, intent: TOOL_INTENT[use.name] ?? 'help', args, proposedBy: 'llm', lang: turn.lang ?? 'en' })
+    return { type: 'tool_result', tool_use_id: use.id, content: JSON.stringify({ status: 'draft', draftId: draft.id, missing: missingDraftFields(draft), message: 'A draft card is waiting for the missing details. Nothing has run or been proposed for approval.' }) }
+  }
   const r = runGated(host, turn, newCall(use.name, args, 'llm', turn))
   if (rationale) trace(turn, 'llm', 'Model note before the tool call (not shown on cards)', { chars: rationale.length })
   const content = encodeResult(host, use.name, r, reads)
@@ -248,6 +253,8 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
     trace(turn, 'llm', 'Model returned an empty reply', {})
     text = offlineSummary(host, turn, reads)
   }
+  const draft = draftForTurn(host, turn)
+  if (draft) text = taskDraftReply(host, draft, draft.changedFields.length > 0)
   const grounding = (reply: string) => checkGrounding(reply, [turn.sources, userText], currencyOf(state), { moneyOnly: general })
   const report = grounding(text)
   trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Ungrounded numbers: ${report.ungrounded.join(', ')}`, report)
@@ -255,6 +262,14 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
   text = guardClaims(host, turn, text)
   const intent = reads[0] ? TOOL_INTENT[reads[0].tool] ?? 'unknown' : 'unknown'
   return { text, intent, suggestions: general ? [] : suggestionsFor(intent), grounding: report, ...(own.via ? { via: own.via } : {}), ...(rich ? { rich: true } : {}) }
+}
+
+function draftForTurn(host: AgentHost, turn: Turn) {
+  for (let i = turn.cards.length - 1; i >= 0; i--) {
+    const card = turn.cards[i]
+    if (card.type === 'task_draft') return host.state().taskDrafts.find((d) => d.id === card.draftId)
+  }
+  return undefined
 }
 
 function repairGrounding(host: AgentHost, turn: Turn, text: string, report: GroundingReport, reads: ReadResult[], isGrounded: (reply: string) => boolean): string {

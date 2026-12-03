@@ -221,6 +221,11 @@ export interface AppApi {
   /** run one agent turn (offline engine or LLM). Resolves with the assistant message. */
   /** `attachments`: files the user attached, read on the device; they are sent to the user's own AI as data */
   sendMessage(text: string, opts?: { attachments?: ChatAttachment[] }): Promise<ChatMessage>
+  /** edit a task card without proposing or running its action */
+  updateTaskDraft(draftId: string, patch: Record<string, unknown>): Result
+  /** Review creates the ordinary policy-gated PendingAction; the draft itself never runs */
+  reviewTaskDraft(draftId: string): Promise<Result & { pendingId?: string }>
+  discardTaskDraft(draftId: string): Result
   /** approve a pending action; `pin` required when decision is step_up */
   approveAction(pendingId: string, pin?: string): Promise<Result>
   rejectAction(pendingId: string): void

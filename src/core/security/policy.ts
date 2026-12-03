@@ -2,6 +2,7 @@ import { TOOL_SPECS, isToolName } from '../agent/specs'
 import { logSpendingError } from '../agent/tools'
 import { addDays } from '../dates'
 import { fmt, toMinor } from '../money'
+import { subscriptionInputError, type ManualSubscriptionInput } from '../finance/subscriptions'
 import type {
   Account,
   Autonomy,
@@ -170,6 +171,12 @@ function semanticErrors(tool: ToolName, args: Record<string, unknown>): string[]
   const errors: string[] = []
   if (typeof args.month === 'string' && !isRealMonth(args.month)) errors.push('month must be a real month (YYYY-MM)')
   if (typeof args.date === 'string' && !isRealDate(args.date)) errors.push('date must be a real calendar date (YYYY-MM-DD)')
+  if (typeof args.nextDate === 'string' && !isRealDate(args.nextDate)) errors.push('nextDate must be a real calendar date (YYYY-MM-DD)')
+  if (typeof args.targetDate === 'string' && !isRealDate(args.targetDate)) errors.push('targetDate must be a real calendar date (YYYY-MM-DD)')
+  if (tool === 'add_subscription') {
+    const err = subscriptionInputError(args as Partial<ManualSubscriptionInput>)
+    if (err) errors.push(err)
+  }
   if (tool === 'create_tripwire') {
     const kind = args.kind
     if (kind === 'category_pct' && args.category === undefined) errors.push('a category tripwire needs a category')
@@ -348,6 +355,10 @@ function checkEntities(tool: ToolName, args: Record<string, unknown>, ctx: Polic
       return findTxn(bank, args.txnId) ? null : "That transaction doesn't exist."
     case 'log_spending':
       return logSpendingError(args, bank.today)
+    case 'set_goal_target_date': {
+      const dream = ctx.dreams.find((d) => d.id === args.goalId && d.kind === 'goal')
+      return dream ? null : "That goal doesn't exist, so its date can't be changed."
+    }
     case 'dispute_transaction': {
       const txn = findTxn(bank, args.txnId)
       if (!txn) return "That transaction doesn't exist, so it can't be disputed."

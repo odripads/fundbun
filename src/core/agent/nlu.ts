@@ -107,6 +107,9 @@ export type NluFocus =
   | 'profile'
   | 'add_dream'
   | 'log_expense'
+  | 'add_subscription'
+  | 'daily_plan'
+  | 'goal_target_date'
   | 'out_of_scope'
   | 'bare_amount'
   | 'recommend'
@@ -1533,9 +1536,16 @@ const PROFILE_RE = /\b(?:change|set|update|raise|lower|increase|decrease|edit|ad
 const ADD_DREAM_RE = /^(?:(?:please|pls|can you|could you|i want to|i'd like to|help me|let'?s)\s+)*(?:add|create|make|start|set up)\s+(?:a\s+|an\s+|another\s+|one\s+more\s+)?(?:new\s+)?(?:dream|wish(?:list item)?|savings goal|goal|treat)\b(?!\s*(?:pot|fund|jar))|\b(?:add|put)\b[^.?!]{0,40}\bto (?:my )?(?:wish ?list|dreams|dream list)\b(?!\s*(?:pot|fund|jar))|(?:添加|新增|加一个|加个)(?:一个)?(?:新的?)?(?:梦想|心愿|目标)|\btambah(?:kan)?\s+(?:impian|target|keinginan)\s*(?:baru)?\b/
 const LOG_EXPENSE_RE = /\b(?:log|record|enter)\s+(?:an?\s+|my\s+)?(?:expenses?|purchases?|spending|transactions?)\b|\badd\s+(?:an?\s+|my\s+)?(?:expenses?|purchases?|spending)\b|\badd spending\b|\btrack\s+(?:an?\s+|my\s+)?(?:expenses?|purchases?)\b|\b(?:catat|mencatat|tambah(?:kan)?|masukkan)\s+(?:pengeluaran|pembelian|belanja|transaksi)\b|记一笔(?:消费|开销|支出)?|记录(?:消费|开销|支出)|怎么记账|添加(?:消费|开销|支出)/
 
+const ADD_SUBSCRIPTION_RE = /\b(?:add|create|record)\s+(?:a\s+|an\s+|new\s+)?(?:subscription|membership)\b|\btambah(?:kan)?\s+(?:langganan|membership)\b|添加(?:一个)?订阅|新增(?:一个)?订阅/i
+const DAILY_PLAN_RE = /\b(?:set|change|update)\b[^.?!]{0,30}\b(?:daily|per[- ]day)\s+(?:amount|spending|budget|limit)\b|\b(?:set|change|update)\s+(?:my\s+)?daily\s+amount\b|\b(?:atur|ubah|tetapkan)\b[^.?!]{0,20}\b(?:jumlah|anggaran|batas)\s+harian\b|设置(?:每日|每天)(?:金额|预算|限额)/
+const GOAL_TARGET_DATE_RE = /\b(?:set|change|update)\b[^.?!]{0,40}\b(?:goal|dream)\b[^.?!]{0,30}\b(?:target\s+date|deadline)\b|\b(?:set|change|update)\b[^.?!]{0,25}\b(?:target\s+date|deadline)\b[^.?!]{0,25}\b(?:goal|dream)\b|\b(?:atur|ubah)\b[^.?!]{0,30}\b(?:tanggal\s+target|tenggat)\b[^.?!]{0,20}\bimpian\b|设置.{0,12}(?:目标|梦想).{0,8}(?:目标日期|截止日期)/
+
 function routeRule(p: Parsed): RuleHit | null {
   const n = p.norm
   if (HANDOFF_RE.test(n)) return { intent: 'help', rule: 'R-HANDOFF', confidence: 0.95, slots: { focus: 'handoff' } }
+  if (ADD_SUBSCRIPTION_RE.test(n)) return { intent: 'help', rule: 'R-ADD-SUBSCRIPTION', confidence: 0.96, slots: { focus: 'add_subscription' } }
+  if (DAILY_PLAN_RE.test(n)) return { intent: 'help', rule: 'R-DAILY-PLAN', confidence: 0.96, slots: { focus: 'daily_plan' } }
+  if (GOAL_TARGET_DATE_RE.test(n)) return { intent: 'help', rule: 'R-GOAL-TARGET-DATE', confidence: 0.96, slots: { focus: 'goal_target_date' } }
   if (LOG_EXPENSE_RE.test(n)) return { intent: 'help', rule: 'R-LOG-EXPENSE', confidence: 0.95, slots: { focus: 'log_expense' } }
   if (ADD_DREAM_RE.test(n)) {
     return { intent: 'help', rule: 'R-ADD-DREAM', confidence: 0.93, slots: { focus: 'add_dream' } }

@@ -312,6 +312,43 @@ function logSpending(call: ToolCall, state: AppState): ActionPreview {
   }
 }
 
+function addSubscription(call: ToolCall, state: AppState): ActionPreview {
+  const name = str(call.args.name) || 'Subscription'
+  const amount = num(call.args.amount)
+  return {
+    title: `Add ${name}`,
+    summary: 'Adds it to your subscriptions and expected payments. No money moves.',
+    amount,
+    reversible: true,
+    risk: 'low',
+    effects: [`${money(state)(amount)} ${str(call.args.cadence) || 'per payment'}`, `Next payment: ${str(call.args.nextDate) || 'not set'}`, undoLine(state)],
+  }
+}
+
+function setDailyPlan(call: ToolCall, state: AppState): ActionPreview {
+  const amount = num(call.args.amount)
+  return {
+    title: `Set ${money(state)(amount)} as your daily amount`,
+    summary: 'Bun uses it to judge each remaining day this month. No money moves.',
+    amount,
+    reversible: true,
+    risk: 'low',
+    effects: [`Applies to ${ym(state.bank.today)}`, state.dailyPlan ? `Was ${money(state)(state.dailyPlan.amount)} a day` : 'No daily amount before', undoLine(state)],
+  }
+}
+
+function setGoalTargetDate(call: ToolCall, state: AppState): ActionPreview {
+  const dream = findDream(state, call.args.goalId)
+  return {
+    title: `Set a target date for ${dream?.name ?? 'this goal'}`,
+    summary: 'Changes the goal plan. No money moves.',
+    to: dream?.name,
+    reversible: true,
+    risk: 'low',
+    effects: [`Target date: ${str(call.args.targetDate) || 'not set'}`, dream?.targetDate ? `Was ${dream.targetDate}` : 'No target date before', undoLine(state)],
+  }
+}
+
 function setBillReminder(call: ToolCall, state: AppState): ActionPreview {
   const bill = findBill(state, call.args.billId)
   const days = num(call.args.daysBefore)
@@ -336,4 +373,7 @@ const BUILDERS: Partial<Record<string, Builder>> = {
   recategorize_transaction: recategorize,
   set_bill_reminder: setBillReminder,
   log_spending: logSpending,
+  add_subscription: addSubscription,
+  set_daily_plan: setDailyPlan,
+  set_goal_target_date: setGoalTargetDate,
 }

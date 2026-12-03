@@ -251,6 +251,7 @@ export function createFundBunApp(opts: CreateAppOptions = {}): FundBunApp {
     // permissions are not carried over: careful defaults and the new PIN
     state.mandate = { ...safeDefaultMandate(), autonomy: 'suggest', ...createPin(newPin), failedPinAttempts: 0 }
     state.pending = []
+    state.taskDrafts = []
     state.settings = { ...state.settings, vault: false }
     persistence.setVaultPin(null)
     persistence.resetAuditHead()

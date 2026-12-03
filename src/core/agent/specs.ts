@@ -137,6 +137,26 @@ export const TOOL_SPECS: Record<ToolName, ToolSpec> = {
       note: { type: 'string', maxLength: 140, description: 'Optional: what was bought.' },
     }, ['merchant', 'amount', 'date', 'category', 'source']),
   },
+  add_subscription: {
+    name: 'add_subscription', tier: 1, label: 'Add a subscription', exposedToLLM: true, movesMoney: false, reversible: true,
+    description: 'Add a subscription the user pays themselves. Records its price, cadence and next payment date; no money moves.',
+    inputSchema: obj({
+      name: { type: 'string', minLength: 1, maxLength: 60 },
+      amount: minor('Price per payment.'),
+      cadence: { type: 'string', enum: ['weekly', 'monthly', 'quarterly', 'yearly'] },
+      nextDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+    }, ['name', 'amount', 'cadence', 'nextDate']),
+  },
+  set_daily_plan: {
+    name: 'set_daily_plan', tier: 1, label: 'Set a daily amount', exposedToLLM: true, movesMoney: false, reversible: true,
+    description: 'Set the amount the user wants to live on each day for the rest of this month. No money moves.',
+    inputSchema: obj({ amount: minor('Daily amount.') }, ['amount']),
+  },
+  set_goal_target_date: {
+    name: 'set_goal_target_date', tier: 1, label: 'Set a goal target date', exposedToLLM: true, movesMoney: false, reversible: true,
+    description: 'Set the date the user wants to reach one of their existing goals. No money moves.',
+    inputSchema: obj({ goalId: { type: 'string' }, targetDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } }, ['goalId', 'targetDate']),
+  },
 
   // ─────────────── T2 · move own money ───────────────
   transfer_to_goal: {

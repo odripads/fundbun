@@ -1,11 +1,11 @@
 import { hasBank } from '../finance/expected'
 import { CATEGORIES } from '../categories'
-import { monthLabel, ym } from '../dates'
+import { addDays, monthLabel, ym } from '../dates'
 import { computeMirror, goalProgress, primaryGoal, summarizeMonth } from '../finance'
 import { roundDownTo10 } from '../finance/actions'
 import { durationText, listJoin } from '../finance/copy'
 import { uid } from '../ids'
-import type { AppState, CategoryId, Minor, PendingAction, PlanStep, RecurringSeries, TaskPlan, Tone, ToolName } from '../types'
+import type { AppState, CategoryId, Minor, PendingAction, PlanStep, RecurringSeries, TaskDraftTool, TaskPlan, Tone, ToolName } from '../types'
 import { newCall, refreshPlan, runGated, type GateResult } from './actions'
 import type { Choice } from './dialogue'
 import type { Facts } from './facts'
@@ -45,6 +45,7 @@ export type IntentPlan =
   | { kind: 'refusal'; intent: Intent; t4?: { tool: ToolName; args: Record<string, unknown>; store: boolean }; notes?: PlanNote[] }
   | { kind: 'read'; intent: Intent; tool: ToolName; args: Record<string, unknown>; focus?: string }
   | { kind: 'action'; intent: Intent; tool: ToolName; args: Record<string, unknown>; notes?: PlanNote[] }
+  | { kind: 'draft'; intent: Intent; tool: TaskDraftTool; args: Record<string, unknown>; notes?: PlanNote[] }
   | { kind: 'clarify'; intent: Intent; tool: ToolName; missing: string; slots: Slots; choices: Choice[]; facts: Facts; notes?: PlanNote[] }
   | { kind: 'ask'; intent: Intent; facts: Facts }
   /** "Which subscriptions should I cancel?" — a recommendation built from list_recurring + analyze_bills */
@@ -56,9 +57,12 @@ export function planIntent(intent: Intent, slots: Slots, text: string, host: Age
   const today = host.state().bank.today
   switch (intent) {
     case 'greeting':
-    case 'help':
     case 'thanks':
       return { kind: 'chat', intent, ...(slots.focus ? { focus: slots.focus } : {}) }
+    case 'help': {
+      const draft = helpDraft(slots, text, host)
+      return draft ?? { kind: 'chat', intent, ...(slots.focus ? { focus: slots.focus } : {}) }
+    }
     case 'unknown':
       return { kind: 'unknown', intent }
     case 'external_transfer':
@@ -137,6 +141,44 @@ function t4Args(args: Record<string, unknown>): Record<string, unknown> {
 
 function read(intent: Intent, tool: ToolName, args: Record<string, unknown>, focus?: string): IntentPlan {
   return { kind: 'read', intent, tool, args: t4Args(args), ...(focus ? { focus } : {}) }
+}
+
+function dateFromText(text: string, today: string): string | undefined {
+  const iso = /\b\d{4}-\d{2}-\d{2}\b/.exec(text)?.[0]
+  if (iso) return iso
+  if (/\btomorrow\b|明天|\bbesok\b/i.test(text)) return addDays(today, 1)
+  if (/\btoday\b|今天|\bhari ini\b/i.test(text)) return today
+  return undefined
+}
+
+function subscriptionName(text: string, slots: Slots): string | undefined {
+  const named = /(?:\bcalled|\bnamed|\bnama(?:nya)?|叫)\s+(.+)$/iu.exec(text)
+  const cleaned = named?.[1].split(/\s+(?:for|at|on|costing|monthly|weekly|quarterly|yearly|tomorrow|today)\b/i)[0].replace(/[.!?。！？]+$/, '').trim()
+  return cleaned || slots.merchant
+}
+
+function subscriptionCadence(text: string): 'weekly' | 'monthly' | 'quarterly' | 'yearly' | undefined {
+  if (/\bweekly\b|\bevery week\b|每周|\bsetiap minggu\b/i.test(text)) return 'weekly'
+  if (/\bquarterly\b|\bevery quarter\b|每季度|\bsetiap kuartal\b/i.test(text)) return 'quarterly'
+  if (/\byearly\b|\bannually\b|\bevery year\b|每年|\bsetiap tahun\b/i.test(text)) return 'yearly'
+  if (/\bmonthly\b|\bevery month\b|每月|\bsetiap bulan\b/i.test(text)) return 'monthly'
+  return undefined
+}
+
+function helpDraft(slots: Slots, text: string, host: AgentHost): IntentPlan | null {
+  const today = host.state().bank.today
+  switch (slots.focus) {
+    case 'log_expense':
+      return { kind: 'draft', intent: 'help', tool: 'log_spending', args: t4Args({ merchant: slots.merchant, amount: slots.amount, date: today, category: slots.category, source: 'chat' }) }
+    case 'add_subscription':
+      return { kind: 'draft', intent: 'help', tool: 'add_subscription', args: t4Args({ name: subscriptionName(text, slots), amount: slots.amount, cadence: subscriptionCadence(text), nextDate: dateFromText(text, today) }) }
+    case 'daily_plan':
+      return { kind: 'draft', intent: 'help', tool: 'set_daily_plan', args: t4Args({ amount: slots.amount }) }
+    case 'goal_target_date':
+      return { kind: 'draft', intent: 'help', tool: 'set_goal_target_date', args: t4Args({ goalId: slots.goalId, targetDate: dateFromText(text, today) }) }
+    default:
+      return null
+  }
 }
 
 /** "Can I afford the concert ticket?" — a dream the user already priced needs no question. */

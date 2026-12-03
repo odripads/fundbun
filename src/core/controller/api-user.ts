@@ -39,6 +39,7 @@ type UserApi = Omit<
   | 'getSnapshot' | 'subscribe' | 'isOnboarded' | 'completeOnboarding' | 'loadDemo' | 'resetAll' | 'exportBackup' | 'restoreBackup'
   | 'sendMessage' | 'xrayBill' | 'approveAction' | 'rejectAction' | 'undoAction' | 'runSuggestedAction' | 'clearChat'
   | 'answerPermission' | 'stopReply'
+  | 'updateTaskDraft' | 'reviewTaskDraft' | 'discardTaskDraft'
   | 'checkLlm' | 'isLocked' | 'unlock' | 'enableVault' | 'disableVault' | 'syncClock'
   | 'setCreatorMode' | 'installPlugin' | 'installStarterPlugin' | 'changePlugin'
 >

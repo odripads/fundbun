@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { Fragment, createElement as h } from 'react'
+import { Fragment, act, createElement as h } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestApp, memoryStorage, type FundBunApp } from '../../../core/app'
 import type { ChatCard, SuggestedAction } from '../../../core/types'
 import { AppProvider, type EngineStatus } from '../../state'
 import { ToastProvider, ToastViewport } from '../ds'
-import { byText, cleanup, click, flush, render } from '../ds/testing'
+import { byText, changeValue, cleanup, click, flush, render } from '../ds/testing'
 import { ActionCard, ApprovalHost, ChatCardView, closeApproval, useProposeAction } from './index'
 
 const TEST_NOW = Date.parse('2026-10-22T10:00:00+08:00')
@@ -120,6 +120,34 @@ describe('ActionCard', () => {
 })
 
 describe('ChatCardView', () => {
+  it('edits a task draft inline and Review opens the gated action', async () => {
+    const app = demo()
+    const reply = await app.sendMessage('Log an expense')
+    const card = reply.cards?.find((c) => c.type === 'task_draft')!
+    const { container } = await mount(app, h(ChatCardView, { card }))
+    expect(container.textContent).toContain('Filling in')
+    expect(container.querySelector<HTMLButtonElement>('button[disabled]')?.textContent).toBe('Review')
+
+    const inputs = Array.from(container.querySelectorAll('input'))
+    await changeValue(inputs[0], 'Luckin')
+    await act(async () => { inputs[0].dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    await changeValue(inputs[1], '25')
+    await act(async () => { inputs[1].dispatchEvent(new FocusEvent('focusout', { bubbles: true })) })
+    const category = container.querySelector('select')!
+    await act(async () => {
+      category.value = 'coffee_tea'
+      category.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await flush()
+    expect(app.getSnapshot().state.taskDrafts[0].args).toMatchObject({ merchant: 'Luckin', amount: 2500, category: 'coffee_tea' })
+    const review = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Review')!
+    expect(review.disabled).toBe(false)
+    await click(review)
+    await flush()
+    expect(app.getSnapshot().state.pending[0]).toMatchObject({ status: 'pending', call: { tool: 'log_spending' } })
+    expect(dialog()?.textContent).toContain('Nothing happens until you approve')
+  })
+
   it('renders every card type from structured data', async () => {
     const app = demo()
     const cards: ChatCard[] = []

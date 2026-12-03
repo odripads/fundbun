@@ -41,6 +41,7 @@ export function personaState(persona: 'mei' | 'arif' = 'mei', mandate: Partial<M
     tripwireEvents: [],
     mandate: { ...defaultMandate(), ...createPin(PIN), failedPinAttempts: 0, ...mandate },
     pending: [],
+    taskDrafts: [],
     chat: [],
     audit: [],
     categoryRules: {},

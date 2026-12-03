@@ -32,6 +32,7 @@ import { cancelActivePlans, planIntent, planReply, runRecoveryPlan, type IntentP
 import { TOOL_SPECS, isToolName } from './specs'
 import { categoryLabel, findBill, findDream, firstName, isAfter, money, moneyCopy, nluContextOf, shortDate, summarizeArgs } from './support'
 import { addCard, addNotice, addSource, taint, trace, type Turn } from './turn'
+import { createTaskDraft, taskDraftReply } from './task-drafts'
 import { composeReply, hasLocalCopy, line, refusal, suggestionsIn, type ActionStage } from './voice'
 import { categoryName, dateName, joinList, reasonIn, TASK_PICKER, topicOf } from './voice-i18n'
 
@@ -137,6 +138,10 @@ export function runIntent(host: AgentHost, turn: Turn, intent: Intent, slots: Sl
     case 'read': return lead(readReply(host, turn, plan))
     case 'recommend': return lead(recommendCancel(host, turn))
     case 'action': return actionReply(host, turn, plan.intent, runGated(host, turn, newCall(plan.tool, plan.args, 'offline', turn)), prefix)
+    case 'draft': {
+      const draft = createTaskDraft(host, turn, { tool: plan.tool, intent: plan.intent, args: plan.args, proposedBy: 'offline', lang })
+      return lead({ text: taskDraftReply(host, draft, false), intent: plan.intent, suggestions: [] })
+    }
     case 'clarify':
       // an override attempt never opens a question — the attempt is logged and the rules restated
       if (override) return overrideOnly(host, turn)

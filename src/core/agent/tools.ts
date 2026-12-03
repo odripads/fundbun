@@ -16,6 +16,7 @@ import {
 } from '../finance'
 import { hasBank, syncExpectedBills } from '../finance/expected'
 import { FIXED_CATEGORIES, isSpending, spendValue } from '../finance/ledger'
+import { subscriptionInputError, type ManualSubscriptionInput } from '../finance/subscriptions'
 import { uid } from '../ids'
 import type { SandboxBank } from '../sandbox/bank'
 import type {
@@ -57,6 +58,9 @@ export type UndoRecord =
   | { kind: 'recategorize'; txnId: string; category: CategoryId; categorySource: Transaction['categorySource']; categoryConfidence: number; ruleKey: string; previousRule?: CategoryId }
   | { kind: 'reminder'; billId: string; previous?: number }
   | { kind: 'logged'; txnIds: string[] }
+  | { kind: 'subscription'; subscriptionId: string }
+  | { kind: 'daily_plan'; previous?: AppState['dailyPlan'] }
+  | { kind: 'goal_target'; goalId: string; previous?: string }
 
 export interface UntrustedText {
   source: string
@@ -631,6 +635,56 @@ function logSpending(args: Args, host: AgentHost): ToolRun {
   })
 }
 
+function addSubscription(args: Args, host: AgentHost): ToolRun {
+  const input = {
+    name: str(args.name) ?? '', amount: int(args.amount) ?? 0,
+    cadence: str(args.cadence) ?? '', nextDate: str(args.nextDate) ?? '',
+  }
+  const err = subscriptionInputError(input as ManualSubscriptionInput)
+  if (err) throw new Error(err)
+  return host.mutate((draft) => {
+    const id = uid('sub')
+    draft.subscriptions = [...(draft.subscriptions ?? []), { id, ...input as ManualSubscriptionInput, addedOn: draft.bank.today }]
+    syncExpectedBills(draft.bank, draft.subscriptions)
+    const data = { id, ...input }
+    return {
+      outcome: ok(data, `Added ${input.name}: ${money(draft)(input.amount)} ${input.cadence}`, [{ type: 'notice', level: 'info', title: 'Subscription added', text: `${input.name} · next payment ${input.nextDate}` }]),
+      undo: { kind: 'subscription', subscriptionId: id }, untrustedTexts: [],
+    }
+  })
+}
+
+function setDailyPlan(args: Args, host: AgentHost): ToolRun {
+  const amount = int(args.amount)
+  if (amount === undefined || amount <= 0) throw new Error('A daily amount must be positive')
+  return host.mutate((draft) => {
+    const previous = draft.dailyPlan ? structuredClone(draft.dailyPlan) : undefined
+    draft.dailyPlan = { month: ym(draft.bank.today), amount, setOn: draft.bank.today }
+    const data = { amount, month: draft.dailyPlan.month, setOn: draft.dailyPlan.setOn }
+    return {
+      outcome: ok(data, `Daily amount set to ${money(draft)(amount)}`, [{ type: 'notice', level: 'info', title: 'Daily amount set', text: `${money(draft)(amount)} a day for the rest of this month` }]),
+      undo: { kind: 'daily_plan', ...(previous ? { previous } : {}) }, untrustedTexts: [],
+    }
+  })
+}
+
+function setGoalTargetDate(args: Args, host: AgentHost): ToolRun {
+  const goalId = str(args.goalId)
+  const targetDate = str(args.targetDate)
+  if (!goalId || !targetDate) throw new Error('A goal and target date are needed')
+  return host.mutate((draft) => {
+    const dream = draft.dreams.find((d) => d.id === goalId && d.kind === 'goal')
+    if (!dream) throw new Error('That goal does not exist')
+    const previous = dream.targetDate
+    dream.targetDate = targetDate
+    const data = { goalId, goalName: dream.name, targetDate, previous }
+    return {
+      outcome: ok(data, `${dream.name} target date set to ${targetDate}`, [{ type: 'notice', level: 'info', title: 'Goal date set', text: `${dream.name} · ${targetDate}` }]),
+      undo: { kind: 'goal_target', goalId, ...(previous ? { previous } : {}) }, untrustedTexts: [],
+    }
+  })
+}
+
 function setBillReminder(args: Args, host: AgentHost): ToolRun {
   const billId = str(args.billId)
   const daysBefore = int(args.daysBefore)
@@ -746,6 +800,9 @@ const EXECUTORS: Partial<Record<ToolName, Executor>> = {
   recategorize_transaction: recategorizeTransaction,
   set_bill_reminder: setBillReminder,
   log_spending: logSpending,
+  add_subscription: addSubscription,
+  set_daily_plan: setDailyPlan,
+  set_goal_target_date: setGoalTargetDate,
   transfer_to_goal: (args, host) => moveGoalMoney(args, host, 'in'),
   withdraw_from_goal: (args, host) => moveGoalMoney(args, host, 'out'),
   pay_bill: payBill,
@@ -784,6 +841,21 @@ export function applyUndo(undo: UndoRecord, draft: AppState, bank: SandboxBank):
       if (undo.previous !== undefined) reminders[undo.billId] = undo.previous
       else delete reminders[undo.billId]
       draft.billReminders = reminders
+      return
+    }
+    case 'subscription':
+      draft.subscriptions = (draft.subscriptions ?? []).filter((s) => s.id !== undo.subscriptionId)
+      syncExpectedBills(draft.bank, draft.subscriptions)
+      return
+    case 'daily_plan':
+      if (undo.previous) draft.dailyPlan = structuredClone(undo.previous)
+      else delete draft.dailyPlan
+      return
+    case 'goal_target': {
+      const dream = draft.dreams.find((d) => d.id === undo.goalId)
+      if (!dream) throw new Error('Goal not found')
+      if (undo.previous) dream.targetDate = undo.previous
+      else delete dream.targetDate
       return
     }
   }

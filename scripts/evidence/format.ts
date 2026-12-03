@@ -85,6 +85,10 @@ export function cardLine(card: ChatCard, state: AppState): string {
     }
     case 'action':
       return `action — ${pendingLine(state.pending.find((p) => p.id === card.pendingId), c)}`
+    case 'task_draft': {
+      const draft = state.taskDrafts.find((d) => d.id === card.draftId)
+      return draft ? `task_draft — ${draft.tool}, ${draft.status}, fields ${json(draft.args)}` : 'task_draft — (not found)'
+    }
     case 'plan': {
       const plan = state.plans.find((p) => p.id === card.planId)
       if (!plan) return 'plan — (not found)'

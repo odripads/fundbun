@@ -1,7 +1,7 @@
 import { CATEGORIES } from '../categories'
 import { CURRENCY_SYMBOL } from '../money'
 import { defaultMandate } from '../security/policy'
-import type { Account, AppSettings, AppState, BankState, BudgetPlan, CategoryBudget, CheckIns, Consent, Currency, DailyPlan, FinanceContext, ISODate, Mandate, ManualSubscription, Minor, Profile, Tone, TripwireKind, YearMonth } from '../types'
+import type { Account, AppSettings, AppState, BankState, BudgetPlan, CategoryBudget, CheckIns, Consent, Currency, DailyPlan, FinanceContext, ISODate, Mandate, ManualSubscription, Minor, Profile, TaskDraft, Tone, TripwireKind, YearMonth } from '../types'
 import { CHECKING_ID, DEFAULT_SEED } from './constants'
 import { isRecord, safely } from './util'
 
@@ -47,6 +47,7 @@ export function emptyState(today: ISODate): AppState {
     tripwireEvents: [],
     mandate: safeDefaultMandate(),
     pending: [],
+    taskDrafts: [],
     chat: [],
     audit: [],
     categoryRules: {},
@@ -180,6 +181,7 @@ export function parseState(raw: unknown): AppState | null {
     tripwireEvents: records(raw.tripwireEvents, (e) => isStr(e.id) && isStr(e.tripwireId)),
     mandate: { ...mandate, disabledTools: arr(mandate.disabledTools) },
     pending: records(raw.pending, (p) => isStr(p.id) && isStr(p.status) && isRecord(p.call) && isRecord(p.decision) && isRecord(p.preview)),
+    taskDrafts: records<TaskDraft>(raw.taskDrafts, (d) => isStr(d.id) && isStr(d.tool) && isStr(d.status) && isRecord(d.args)),
     chat: records(raw.chat),
     audit: arr(raw.audit),
     categoryRules: rec(raw.categoryRules),

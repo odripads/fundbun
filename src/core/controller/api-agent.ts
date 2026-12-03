@@ -1,4 +1,6 @@
 import { pastedBillLine } from '../agent/support'
+import { appendAssistant } from '../agent/runtime'
+import { discardTaskDraft, editTaskDraft, reviewTaskDraft } from '../agent/task-drafts'
 import type { AppApi, LlmStatus, Result } from '../app-api'
 import type { ChatAttachment, ChatMessage, SuggestedAction } from '../types'
 import { STATIC_BUILD_REASON } from './constants'
@@ -9,6 +11,7 @@ import { OK, attempt, errorMessage, fail, safely } from './util'
 type AgentApi = Pick<
   AppApi,
   'sendMessage' | 'xrayBill' | 'approveAction' | 'rejectAction' | 'undoAction' | 'runSuggestedAction' | 'clearChat' | 'checkLlm' | 'answerPermission' | 'stopReply'
+  | 'updateTaskDraft' | 'reviewTaskDraft' | 'discardTaskDraft'
 >
 
 export function initialLlmStatus(hasClient: boolean): LlmStatus {
@@ -87,6 +90,32 @@ export function createAgentApi(core: Core): AgentApi {
   return {
     sendMessage: (text, opts) => turn(text, 'chat', opts?.attachments),
     xrayBill: (text) => turn(text, 'xray'),
+    updateTaskDraft(draftId, patch) {
+      if (core.lock.locked) return fail(LOCKED_MSG)
+      if (!store.get().profile) return fail(NOT_SET_UP_MSG)
+      return editTaskDraft(core.host, draftId, patch)
+    },
+    discardTaskDraft(draftId) {
+      if (core.lock.locked) return fail(LOCKED_MSG)
+      if (!store.get().profile) return fail(NOT_SET_UP_MSG)
+      return discardTaskDraft(core.host, draftId)
+    },
+    async reviewTaskDraft(draftId) {
+      if (core.lock.locked) return fail(LOCKED_MSG)
+      if (!store.get().profile) return fail(NOT_SET_UP_MSG)
+      syncClock(core)
+      const r = reviewTaskDraft(core.host, draftId)
+      if (r.turn && r.gate) {
+        const lang = r.turn.lang ?? 'en'
+        const text = r.gate.status === 'pending'
+          ? lang === 'zh' ? '信息已核对。我不能替你确认；请点操作卡。' : lang === 'id' ? 'Detailnya sudah dicek. Aku tidak bisa mengonfirmasinya untukmu; ketuk kartu aksinya.' : 'The details are checked. I cannot confirm this for you; tap the action card.'
+          : r.gate.status === 'done'
+            ? lang === 'zh' ? '已核对并完成。' : lang === 'id' ? 'Sudah dicek dan selesai.' : 'Reviewed and done.'
+            : r.gate.reason ?? 'The action was not prepared.'
+        appendAssistant(core.host, text, r.turn.cards, r.turn.trace, r.turn.sources)
+      }
+      return r.ok ? { ok: true, ...(r.pendingId ? { pendingId: r.pendingId } : {}) } : fail(r.error ?? 'The draft could not be reviewed')
+    },
     async approveAction(pendingId, pin): Promise<Result> {
       if (core.lock.locked) return fail(LOCKED_MSG)
       syncClock(core)
@@ -123,6 +152,7 @@ export function createAgentApi(core: Core): AgentApi {
       if (core.lock.locked) return
       safely('clearChat', () => store.mutate((draft) => {
         draft.chat = []
+        draft.taskDrafts = []
         draft.dialogue = {}
       }), undefined)
       // a new conversation is a new agent session: the agent forgets the old one too

@@ -6,6 +6,7 @@ import { ClarifyCard, NoticeCard, XrayCard } from './cards/SafetyCards'
 import { useSend, type ChatCardContext } from './cards/shared'
 import { BreakdownCard, BudgetCard, RecurringCard, TransactionsCard } from './cards/SpendingCards'
 import { PlanCard } from './PlanCard'
+import { TaskDraftCard } from './TaskDraftCard'
 import { PluginActionCard, PluginAppearanceCard, PluginDraftCard } from '../plugins/PluginCards'
 
 export type { ChatCardContext } from './cards/shared'
@@ -32,6 +33,7 @@ export function ChatCardView({ card, context = EMPTY }: ChatCardViewProps) {
     case 'budget': return <BudgetCard card={card} context={context} />
     case 'xray': return <XrayCard card={card} context={context} />
     case 'action': return <ActionCard pendingId={card.pendingId} variant={context.actionMode === 'receipt' ? 'receipt' : 'card'} />
+    case 'task_draft': return <TaskDraftCard draftId={card.draftId} />
     case 'plan': return <PlanWithStop planId={card.planId} context={context} />
     case 'clarify': return <ClarifyCard card={card} context={context} />
     case 'notice': return <NoticeCard card={card} context={context} />

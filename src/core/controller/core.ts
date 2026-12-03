@@ -114,6 +114,7 @@ export function syncClock(core: Core): boolean {
 /** Let the runtime expire stale pending actions (on load, after unlock, after the sandbox clock moves). */
 export function expirePending(core: Core): void {
   if (core.lock.locked) return
-  if (!core.store.get().pending.some((p) => p.status === 'pending')) return
+  const state = core.store.get()
+  if (!state.pending.some((p) => p.status === 'pending') && !state.taskDrafts.some((d) => d.status === 'filling' || d.status === 'ready')) return
   safely('engine.expire', () => core.engines.get().expire(), undefined)
 }

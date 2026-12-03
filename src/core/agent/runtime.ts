@@ -24,6 +24,7 @@ import { currencyOf, money, pastedBillLine, profileFacts } from './support'
 import { addCard, addNotice, addSource, startTurn, taint, trace, type Turn } from './turn'
 import { cleanAttachments, recentAttachments } from './attachments'
 import { respondShellAppearance } from './creator-tools'
+import { expireTaskDrafts, respondToTaskDraft } from './task-drafts'
 import { composeReply, line } from './voice'
 
 /** Creates the FundBun agent runtime (offline Bun Engine + LLM tool loop, policy-gated). */
@@ -37,7 +38,10 @@ export const createAgentEngine: AgentEngineFactory = (host) => {
     approve: async (pendingId, pin) => approve(host, pendingId, pin),
     reject: (pendingId) => void rejectPending(host, pendingId),
     undo: (pendingId) => undo(host, pendingId),
-    expire: () => void expirePending(host),
+    expire: () => {
+      expirePending(host)
+      expireTaskDrafts(host)
+    },
     preview: (call) => previewOf(host, call),
   }
   return engine
@@ -79,6 +83,10 @@ async function respond(host: AgentHost, text: string, source: 'chat' | 'xray', a
     const ai = !deterministic && Boolean(host.agent?.() || host.llm())
     const look = await respondShellAppearance(host, turn, request, { ai })
     if (look) return finishTurn(host, turn, look, input)
+  }
+  if (modelAllowed && !files.length) {
+    const drafted = respondToTaskDraft(host, turn, request)
+    if (drafted) return finishTurn(host, turn, drafted, input)
   }
   const useModel = modelAllowed && (files.length > 0 || !deterministic)
   const agent = useModel ? host.agent?.() ?? null : null
@@ -156,6 +164,7 @@ function needsDeterministicPath(host: AgentHost, text: string): boolean {
   const nlu = understand(text, nluContext(host))
   // an override attempt is audited and answered by the rule-based engine, whatever it wraps
   if (nlu.override) return true
+  if (nlu.rule && ['R-LOG-EXPENSE', 'R-ADD-SUBSCRIPTION', 'R-DAILY-PLAN', 'R-GOAL-TARGET-DATE'].includes(nlu.rule)) return true
   if (nlu.rule && isRefusalIntent(nlu.intent)) return true
   return nlu.intent === 'xray' && Boolean(nlu.slots.text)
 }
@@ -206,7 +215,7 @@ function message(host: AgentHost, text: string, engine: 'offline' | 'llm', extra
   }
 }
 
-function appendAssistant(host: AgentHost, text: string, cards: ChatCard[], traceSteps: TraceStep[], sources: unknown[] = []): ChatMessage {
+export function appendAssistant(host: AgentHost, text: string, cards: ChatCard[], traceSteps: TraceStep[], sources: unknown[] = []): ChatMessage {
   const grounding = checkGrounding(text, [...sources, profileFacts(host.state())], currencyOf(host.state()))
   const msg = message(host, text, 'offline', { cards, trace: [...traceSteps, { kind: 'grounding', label: grounding.ok ? `Grounded: ${grounding.checked} numbers checked` : `Ungrounded numbers: ${grounding.ungrounded.join(', ')}`, detail: grounding, ts: host.now() }], grounding })
   host.mutate((draft) => {

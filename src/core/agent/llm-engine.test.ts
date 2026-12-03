@@ -149,6 +149,24 @@ describe('LLM engine: tool loop', () => {
     expect(llm.requests).toHaveLength(0)
   })
 
+  it('turns an incomplete AI tool call into a draft and keeps follow-ups on that same card', async () => {
+    const { host, llm, engine } = setup([llmTool('transfer_to_goal', { goalId: 'dream_chengdu' }), llmText('The amount is missing.')])
+    const msg = await engine.respond('move money to chengdu')
+    const card = msg.cards?.find((c) => c.type === 'task_draft')
+    expect(card?.type).toBe('task_draft')
+    expect(msg.text).toContain('Amount')
+    expect(msg.text).toContain('I cannot confirm this for you')
+    expect(host.state().pending).toHaveLength(0)
+    const result = JSON.parse(lastToolResult(llm.requests[1])!.content)
+    expect(result).toMatchObject({ status: 'draft', missing: ['amount'] })
+
+    const updated = await engine.respond('make it 300')
+    expect(llm.requests).toHaveLength(2)
+    expect(updated.text).toContain('Amount: ¥300')
+    expect(updated.text).toContain('Goal: Weekend in Chengdu')
+    expect(host.state().taskDrafts[0]).toMatchObject({ id: card?.draftId, status: 'ready', args: { amount: 30_000, goalId: 'dream_chengdu' } })
+  })
+
   it('lets checking the user\'s own email for receipts reach a connected AI and propose log_spending (T5)', async () => {
     const { host, llm, engine } = setup([
       llmTool('log_spending', { merchant: 'Luckin Coffee', amount: 1800, date: '2026-10-22', category: 'coffee_tea', source: 'email' }),

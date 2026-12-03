@@ -789,6 +789,9 @@ export type ToolName =
   | 'recategorize_transaction'
   | 'set_bill_reminder'
   | 'log_spending'
+  | 'add_subscription'
+  | 'set_daily_plan'
+  | 'set_goal_target_date'
   // T2 move own money
   | 'transfer_to_goal'
   | 'withdraw_from_goal'
@@ -832,6 +835,7 @@ export type ChatCard =
   | { type: 'budget'; plan: BudgetPlan }
   | { type: 'xray'; result: XrayResult }
   | { type: 'action'; pendingId: string }
+  | { type: 'task_draft'; draftId: string }
   | { type: 'plan'; planId: string }
   | { type: 'clarify'; question: string; options: { label: string; value: string }[] }
   | { type: 'notice'; level: 'info' | 'warn' | 'block'; title: string; text: string }
@@ -1027,6 +1031,37 @@ export interface TaskPlan {
   steps: PlanStep[]
 }
 
+export type TaskDraftTool =
+  | 'transfer_to_goal'
+  | 'withdraw_from_goal'
+  | 'pay_bill'
+  | 'log_spending'
+  | 'create_tripwire'
+  | 'add_subscription'
+  | 'set_daily_plan'
+  | 'set_goal_target_date'
+
+export type TaskDraftStatus = 'filling' | 'ready' | 'reviewed' | 'cancelled' | 'expired'
+
+/** An editable, audited proposal. It has no binding hash and cannot run until Review creates a PendingAction. */
+export interface TaskDraft {
+  id: string
+  tool: TaskDraftTool
+  intent: string
+  args: Record<string, unknown>
+  proposedBy: 'offline' | 'llm'
+  lang: 'en' | 'zh' | 'id'
+  createdAt: ISODateTime
+  updatedAt: ISODateTime
+  expiresAt: ISODateTime
+  status: TaskDraftStatus
+  /** fields changed by the latest message, and fields deliberately left alone */
+  changedFields: string[]
+  keptFields: string[]
+  /** the gated action created by Review */
+  pendingId?: string
+}
+
 /** Dialogue state for clarification / correction across turns. */
 export interface DialogueState {
   /** an intent waiting for a missing slot, e.g. which goal to move money to */
@@ -1126,6 +1161,8 @@ export interface AppState {
   tripwireEvents: TripwireEvent[]
   mandate: Mandate
   pending: PendingAction[]
+  /** editable task proposals; absent in saves from before task cards */
+  taskDrafts: TaskDraft[]
   chat: ChatMessage[]
   audit: AuditEntry[]
   /** user-learned merchant → category rules */
