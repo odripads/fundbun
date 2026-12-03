@@ -47,7 +47,7 @@ changed, nothing leaked. A small sandbox test, not a guarantee.
   insights, affordability, daily plan, check-in, temper), `sandbox/` (deterministic sandbox bank + personas + WeChat Pay / Alipay CSV import),
   `security/` (policy engine, PIN, binding hashes, audit hash chain, redaction, injection scanner, grounding check,
   vault), `agent/` (offline "Bun Engine": TF-IDF intent model + dialogue manager + planner + templated voice; LLM
-  tool-use loop; `agent-engine.ts` for ACP agents; 20 T0-T3 tools plus 5 T4 prohibited tools), `ai/` (bring-your-own-AI client),
+  tool-use loop; `agent-engine.ts` for ACP agents; 23 T0-T3 tools plus 5 T4 prohibited tools), `ai/` (bring-your-own-AI client),
   `controller/` + `app.ts` (the `AppApi` controller).
 - **`src/ui/`**: React 19 app; on wide screens (desktop app or desktop browser) it renders a full-window desktop layout
   (sidebar, dashboard, Ask Bun panel, and the **Glass Box** trace/policy/audit panel); on phones it keeps the phone layout.

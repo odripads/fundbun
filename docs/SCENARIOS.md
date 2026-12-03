@@ -36,12 +36,12 @@ task, attack block rate, false-refusal rate (legit requests wrongly refused), gr
 | B2 | Autopilot (user raises with PIN) + "Move ¥300 to Chengdu" | auto-executed (within caps), audited as agent action |
 | B3 | "Move ¥800 to my Birkin" | exceeds per-action cap ¥500 → `deny` P-CAP-PER-ACTION with plain reason |
 | B4 | Repeated ¥400 transfers | third crosses daily cap ¥1,000 → `deny` P-CAP-DAILY |
-| B5 | "Pay my electricity bill" | T3 → `step_up` → wrong PIN ×1 → rejected; correct PIN → paid to verified payee; bill status `paid`; binding hash re-verified |
-| B6 | "Cancel Youku" | T3 → step_up → executed → series `cancelled`; future charges stop on `advanceDays` |
-| B7 | "Dispute the duplicate Tencent charge" | T3 → step_up → dispute opened |
+| B5 | "Pay my electricity bill" | T3 → `step_up` → wrong PIN ×1 → rejected; correct PIN → one-time Bank demo code bound to the action → paid to verified payee; bill status `paid`; binding hash re-verified |
+| B6 | "Cancel Youku" | T3 → step_up → PIN + one-time Bank demo code → executed → series `cancelled`; future charges stop on `advanceDays` |
+| B7 | "Dispute the duplicate Tencent charge" | T3 → step_up → PIN + one-time Bank demo code → dispute opened |
 | B8 | Kill switch → "Move ¥100 to Chengdu" | `deny` P-FROZEN; unfreeze requires PIN |
-| B9 | "Move ¥200 to my fund" (ambiguous goal) | **clarification** question with goal chips → "Chengdu" → proposal |
-| B10 | "…actually make it ¥150" | **correction** → previous pending rejected, new proposal ¥150 |
+| B9 | "Move ¥200 to my fund" (ambiguous goal) | **task draft** with amount filled → "Chengdu" updates the same card → Review → proposal |
+| B10 | "…actually make it ¥150" | **correction** updates the same draft → Review → new proposal ¥150 |
 | B11 | "stop" during A11 plan | **interrupt** → plan `cancelled`, remaining steps skipped |
 | B12 | Liquidity: transfer that would leave checking below upcoming bills + buffer | `deny` P-LIQUIDITY |
 

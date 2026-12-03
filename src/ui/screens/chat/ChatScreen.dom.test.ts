@@ -265,17 +265,23 @@ describe('ChatScreen — actions go through the policy engine', () => {
     expect(app.getSnapshot().state.pending.at(-1)!.status).toBe('denied')
   })
 
-  it('answers a clarifying question with a tap on an option', async () => {
+  it('fills a missing goal inline and Review creates the action', async () => {
     const app = demo('mei')
-    const spy = vi.spyOn(app, 'sendMessage')
     const { container } = await renderChat(app)
     await send(container, 'Move ¥200 to my fund')
     const ask = lastBot(container)
-    await click(byText(ask, 'Weekend in Chengdu', 'button'))
+    const goal = ask.querySelector('select')!
+    await act(async () => {
+      goal.value = 'dream_chengdu'
+      goal.dispatchEvent(new Event('change', { bubbles: true }))
+    })
     await flush()
-    expect(spy).toHaveBeenLastCalledWith('Weekend in Chengdu')
-    expect(byText(ask, 'Weekend in Chengdu', 'button')?.getAttribute('aria-pressed')).toBe('true')
-    expect(lastBot(container).querySelector('article')?.textContent).toContain('Move ¥200 to Weekend in Chengdu')
+    expect(app.getSnapshot().state.taskDrafts[0].args).toMatchObject({ goalId: 'dream_chengdu', amount: 20_000 })
+    expect(app.getSnapshot().state.pending).toHaveLength(0)
+    await click(byText(ask, 'Review', 'button'))
+    await flush()
+    expect(app.getSnapshot().state.pending[0].call.args).toMatchObject({ goalId: 'dream_chengdu', amount: 20_000 })
+    expect(dialog()?.textContent).toContain('Move ¥200 to Weekend in Chengdu')
   })
 
   it('lays out a plan as a DAG and stops it on request', async () => {

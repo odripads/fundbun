@@ -383,7 +383,7 @@ export function respondToTaskDraft(host: AgentHost, turn: Turn, text: string): D
   const draft = host.state().taskDrafts.find((d) => d.id === existing.id)
   if (!draft) return null
   addSource(turn, draft.args)
-  trace(turn, 'intent', 'Task draft updated by follow-up', { draftId: draft.id, changedFields: draft.changedFields, keptFields: draft.keptFields })
+  trace(turn, 'intent', act?.act === 'correction' ? 'Task draft correction' : 'Task draft updated by follow-up', { act: act?.act ?? 'follow_up', draftId: draft.id, changedFields: draft.changedFields, keptFields: draft.keptFields })
   return { text: taskDraftReply(host, draft, true), intent: existing.intent, suggestions: [] }
 }
 
@@ -429,7 +429,10 @@ export function reviewTaskDraft(host: AgentHost, id: string): ReviewDraftResult 
     if (!target) return
     target.status = 'reviewed'
     target.updatedAt = host.now()
-    if (pendingId) target.pendingId = pendingId
+    if (pendingId) {
+      target.pendingId = pendingId
+      state.dialogue = { ...state.dialogue, lastProposalId: pendingId }
+    }
     host.audit('user', 'user_action', `Task draft reviewed: ${taskDraftTitle(target)}`, {
       type: 'task_draft', draftId: id, tool: target.tool, pendingId: pendingId ?? null, decision: gate.decision.decision,
     })

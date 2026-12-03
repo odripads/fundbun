@@ -31,11 +31,11 @@ describe('planIntent', () => {
     expect(plan('Remind me 3 days before the electricity bill')).toMatchObject({ kind: 'action', tool: 'set_bill_reminder', args: { billId: 'bill_electricity_2026-09', daysBefore: 3 } })
   })
 
-  it('asks for missing slots with choices instead of guessing', () => {
-    expect(plan('Move ¥200 to my fund')).toMatchObject({ kind: 'clarify', missing: 'goalId', facts: { stage: 'need_target' } })
+  it('opens editable drafts for supported missing slots and choices for other tasks', () => {
+    expect(plan('Move ¥200 to my fund')).toMatchObject({ kind: 'draft', tool: 'transfer_to_goal', args: { amount: 20_000 } })
     const amount = plan('Move money to Chengdu')
-    expect(amount).toMatchObject({ kind: 'clarify', missing: 'amount', slots: { goalId: 'dream_chengdu' } })
-    expect(plan('Pay a bill')).toMatchObject({ kind: 'clarify', missing: 'billId' })
+    expect(amount).toMatchObject({ kind: 'draft', tool: 'transfer_to_goal', args: { goalId: 'dream_chengdu' } })
+    expect(plan('Pay a bill')).toMatchObject({ kind: 'draft', tool: 'pay_bill' })
     const cancel = plan('Cancel a subscription')
     expect(cancel.kind === 'clarify' && cancel.choices.map((c) => c.label)).toEqual(expect.arrayContaining(['Youku', 'iQIYI']))
     expect(plan('Set a delivery budget')).toMatchObject({ kind: 'clarify', missing: 'amount' })

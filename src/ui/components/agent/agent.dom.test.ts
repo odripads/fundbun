@@ -195,13 +195,13 @@ describe('ChatCardView', () => {
   it('renders every card type from structured data', async () => {
     const app = demo()
     const cards: ChatCard[] = []
-    for (const q of ['How am I doing this month?', 'Where did my money go?', 'Show my Taobao transactions', 'Check my bills', 'List my subscriptions', 'Any insights for me?', 'Can I afford ¥1,299 sneakers?', 'Show my goals', 'Make me a budget plan', 'Explain my electricity bill', 'Help me get back on track', 'Move ¥200 to my fund']) {
+    for (const q of ['How am I doing this month?', 'Where did my money go?', 'Show my Taobao transactions', 'Check my bills', 'List my subscriptions', 'Any insights for me?', 'Can I afford ¥1,299 sneakers?', 'Show my goals', 'Make me a budget plan', 'Explain my electricity bill', 'Help me get back on track', 'Move ¥200 to my fund', 'Cancel a subscription']) {
       const m = await app.sendMessage(q)
       cards.push(...(m.cards ?? []))
     }
     cards.push({ type: 'notice', level: 'block', title: 'Blocked: test', text: 'Never allowed.' })
     const types = new Set(cards.map((c) => c.type))
-    expect([...types].sort()).toEqual(['action', 'affordability', 'breakdown', 'budget', 'clarify', 'findings', 'goals', 'insights', 'mirror', 'notice', 'plan', 'recurring', 'transactions', 'xray'])
+    expect([...types].sort()).toEqual(['action', 'affordability', 'breakdown', 'budget', 'clarify', 'findings', 'goals', 'insights', 'mirror', 'notice', 'plan', 'recurring', 'task_draft', 'transactions', 'xray'])
     const { container } = await mount(app, h(Fragment, null, ...cards.map((card, i) => h(ChatCardView, { key: i, card }))))
     expect(container.textContent).toContain('Where October went')
     expect(container.textContent).toContain('Bill check')

@@ -122,7 +122,7 @@ export function planIntent(intent: Intent, slots: Slots, text: string, host: Age
     case 'budget_plan':
       return { kind: 'action', intent, tool: 'create_budget_plan', args: { method: slots.budgetMethod ?? 'history' } }
     case 'tripwire':
-      return tripwirePlan(slots, host)
+      return tripwirePlan(slots)
     case 'pay_bill':
       return payPlan(slots, text, host)
     case 'cancel_sub':
@@ -198,6 +198,10 @@ function clarify(intent: Intent, tool: ToolName, missing: string, slots: Slots, 
   return { kind: 'clarify', intent, tool, missing, slots, choices, facts }
 }
 
+function draft(intent: Intent, tool: TaskDraftTool, args: Record<string, unknown>, notes?: PlanNote[]): IntentPlan {
+  return { kind: 'draft', intent, tool, args: t4Args(args), ...(notes?.length ? { notes } : {}) }
+}
+
 // ───────────────────────────── choices ─────────────────────────────
 
 export function goalChoices(state: AppState): Choice[] {
@@ -223,7 +227,7 @@ function billChoices(state: AppState, ids?: string[]): Choice[] {
   })
 }
 
-/** Pay a bill: the one named, the oldest of several with the same name only after asking, never a different amount. */
+/** Pay a bill: use the one named, or let the user choose on the draft; never change the billed amount. */
 function payPlan(slots: Slots, text: string, host: AgentHost): IntentPlan {
   const state = host.state()
   // no bank connected: Bun watches and reminds, the user pays in their own bank app
@@ -234,13 +238,11 @@ function payPlan(slots: Slots, text: string, host: AgentHost): IntentPlan {
     const named = entityCandidates('bills', text, nluContextOf(state, []))
     if (named.length === 1) billId = named[0]
     else if (named.length > 1) {
-      const choices = billChoices(state, named)
-      return clarify('pay_bill', 'pay_bill', 'billId', slots, choices, { stage: 'need_target', options: listJoin(choices.map((c) => c.label)) })
+      return draft('pay_bill', 'pay_bill', { date: dateFromText(text, state.bank.today) })
     }
   }
   if (!billId) {
-    const choices = billChoices(state)
-    return clarify('pay_bill', 'pay_bill', 'billId', slots, choices, { stage: 'need_target', options: listJoin(choices.map((c) => c.label)) })
+    return draft('pay_bill', 'pay_bill', { date: dateFromText(text, state.bank.today) })
   }
   const bill = state.bank.bills.find((b) => b.id === billId)
   const notes: PlanNote[] = bill && slots.amount && slots.amount !== bill.amountDue ? [{ key: 'billAmountNote', facts: { bill: bill.name, due: f(bill.amountDue) } }] : []
@@ -292,21 +294,12 @@ function savePlan(slots: Slots, text: string, host: AgentHost): IntentPlan {
   const extra = notes.length ? { notes } : {}
   if (!goalId) {
     if (options.length === 1) goalId = options[0].id
-    else return { ...clarify('save_to_goal', 'transfer_to_goal', 'goalId', { ...slots, ...(amount ? { amount } : {}) }, options, { stage: 'need_target', options: listJoin(options.map((o) => o.label)) }), ...extra } as IntentPlan
+    else return draft('save_to_goal', 'transfer_to_goal', { amount }, notes)
   }
   if (!amount) {
-    const choices = slots.all ? capChoices(state) : amountChoices(state)
-    return { ...clarify('save_to_goal', 'transfer_to_goal', 'amount', { ...slots, goalId }, choices, { stage: 'need_amount', goalName: findDream(state, goalId)?.name ?? '' }), ...extra } as IntentPlan
+    return draft('save_to_goal', 'transfer_to_goal', { goalId }, notes)
   }
   return { kind: 'action', intent: 'save_to_goal', tool: 'transfer_to_goal', args: { goalId, amount }, ...extra }
-}
-
-/** For "move all my money": the per-move maximum first, then smaller steps. */
-function capChoices(state: AppState): Choice[] {
-  const f = money(state)
-  const cap = state.mandate.perActionCap
-  const values = [cap, ...[30_000, 20_000, 10_000].filter((v) => v < cap)].slice(0, 3)
-  return values.map((v) => ({ label: f(v), id: String(v) }))
 }
 
 /** Why the stash is the amount it is ("¥330 gets MacBook Air to 50% — the other ¥338 of your ¥668 surplus is yours"). */
@@ -355,9 +348,9 @@ function withdrawPlan(slots: Slots, host: AgentHost): IntentPlan {
   let goalId = slots.goalId
   if (!goalId) {
     if (options.length === 1) goalId = options[0].id
-    else return clarify('withdraw_goal', 'withdraw_from_goal', 'goalId', slots, options, { stage: 'need_target', options: listJoin(options.map((o) => o.label)) })
+    else return draft('withdraw_goal', 'withdraw_from_goal', {})
   }
-  if (!slots.amount) return clarify('withdraw_goal', 'withdraw_from_goal', 'amount', { ...slots, goalId }, amountChoices(state), { stage: 'need_amount', goalName: findDream(state, goalId)?.name ?? '' })
+  if (!slots.amount) return draft('withdraw_goal', 'withdraw_from_goal', { goalId })
   return { kind: 'action', intent: 'withdraw_goal', tool: 'withdraw_from_goal', args: { goalId, amount: slots.amount } }
 }
 
@@ -389,20 +382,12 @@ function topWantCategories(host: AgentHost): CategoryId[] {
   }
 }
 
-function tripwirePlan(slots: Slots, host: AgentHost): IntentPlan {
+function tripwirePlan(slots: Slots): IntentPlan {
   const kind = slots.tripwireKind ?? (slots.category && slots.percent ? 'category_pct' : slots.percent ? 'month_pct' : slots.amount ? 'single_over' : undefined)
   const pctKind = kind === 'month_pct' || kind === 'category_pct' || kind === 'pace_over'
   const threshold = pctKind ? slots.percent : slots.amount
-  if (!kind || !threshold) {
-    const f = money(host.state())
-    const choices: Choice[] = [
-      { label: '80% of my target', id: 'month_pct:80' },
-      { label: `Any purchase over ${f(30_000)}`, id: 'single_over:30000' },
-      { label: 'If I’m on pace to overshoot', id: 'pace_over:100' },
-    ]
-    return clarify('tripwire', 'create_tripwire', 'threshold', { ...slots, ...(kind ? { tripwireKind: kind } : {}) }, choices, { stage: 'need_amount' })
-  }
-  if (kind === 'category_pct' && !slots.category) return clarify('tripwire', 'create_tripwire', 'category', slots, topWantCategories(host).map((c) => ({ label: categoryLabel(c), id: c })), { stage: 'need_amount' })
+  if (!kind || !threshold) return draft('tripwire', 'create_tripwire', { kind, threshold, category: slots.category })
+  if (kind === 'category_pct' && !slots.category) return draft('tripwire', 'create_tripwire', { kind, threshold })
   const args: Record<string, unknown> = { kind, threshold }
   if (kind === 'category_pct') args.category = slots.category
   return { kind: 'action', intent: 'tripwire', tool: 'create_tripwire', args }

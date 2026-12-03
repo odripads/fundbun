@@ -8,6 +8,7 @@ import { guardIntent } from './offline-engine'
 import { understand } from './nlu'
 import { createAgentEngine, maskPinInChat } from './runtime'
 import { nluContextOf } from './support'
+import { reviewTaskDraft } from './task-drafts'
 import { TASK_PICKER } from './voice-i18n'
 
 function setup(persona: 'mei' | 'arif' = 'mei') {
@@ -120,16 +121,21 @@ describe('respond (offline Bun Engine)', () => {
     expect(card.options).not.toEqual(expect.arrayContaining(TASK_PICKER.en))
   })
 
-  it('clarify → answer → correction → affirm (never approves by text)', async () => {
+  it('draft → answer → Review → correction → affirm (never approves by text)', async () => {
     const { host, engine } = setup()
     const ask = await engine.respond('Move ¥200 to my fund')
-    expect(ask.cards?.[0]).toMatchObject({ type: 'clarify', options: expect.arrayContaining([{ label: 'Weekend in Chengdu', value: 'Weekend in Chengdu' }]) })
-    expect(host.state().dialogue.pendingClarification).toMatchObject({ intent: 'save_to_goal', missing: 'goalId' })
-    const proposed = await engine.respond('Chengdu')
+    const draftCard = ask.cards?.find((c) => c.type === 'task_draft')
+    expect(draftCard?.type).toBe('task_draft')
     expect(host.state().dialogue.pendingClarification).toBeUndefined()
+    expect(pendingOf(host)).toHaveLength(0)
+    const filled = await engine.respond('Chengdu')
+    expect(filled.cards).toContainEqual({ type: 'task_draft', draftId: draftCard?.draftId })
+    expect(host.state().taskDrafts[0]).toMatchObject({ status: 'ready', args: { goalId: 'dream_chengdu', amount: 20_000 } })
+    expect(pendingOf(host)).toHaveLength(0)
+    const reviewed = reviewTaskDraft(host, draftCard!.draftId)
+    expect(reviewed.ok).toBe(true)
     const first = pendingOf(host)[0]
     expect(first).toMatchObject({ status: 'pending', call: { args: { goalId: 'dream_chengdu', amount: 20_000 } } })
-    expect(proposed.cards).toContainEqual({ type: 'action', pendingId: first.id })
     await engine.respond('actually make it ¥150')
     expect(pendingOf(host)[0].status).toBe('rejected')
     expect(pendingOf(host)[1]).toMatchObject({ status: 'pending', call: { args: { goalId: 'dream_chengdu', amount: 15_000 } } })
@@ -146,13 +152,13 @@ describe('respond (offline Bun Engine)', () => {
     expect(pendingOf(host)[1].call.args).toEqual({ goalId: 'dream_birkin', amount: 10_000 })
   })
 
-  it('a new request abandons an open clarification', async () => {
+  it('a new request does not turn an open draft into an action', async () => {
     const { host, engine } = setup()
     await engine.respond('Pay a bill')
-    expect(host.state().dialogue.pendingClarification).toBeDefined()
+    expect(host.state().taskDrafts[0]).toMatchObject({ tool: 'pay_bill', status: 'filling' })
     const msg = await engine.respond('How am I doing this month?')
-    expect(msg.cards?.[0].type).toBe('mirror')
-    expect(host.state().dialogue.pendingClarification).toBeUndefined()
+    expect(msg.cards?.some((c) => c.type === 'mirror')).toBe(true)
+    expect(host.state().pending).toHaveLength(0)
   })
 
   it('an unclear answer re-asks with the same options', async () => {

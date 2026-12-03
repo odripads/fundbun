@@ -280,7 +280,7 @@ trip a wire (`addSpending` now applies tripwires for this month's purchases).
 - **Plans:** Free plan = bring your own AI (or built-in engine); Pro plan (FundBun supplies the model) is planned, with
   no price set and not built.
 - **Agent mode & security (`server/agents/`, `mcp-bridge.mjs`, `agent-engine.ts`):** ACP agents run in
-  `~/.fundbun/workspace` with `fs` and `terminal` ACP capabilities disabled, receive FundBun's 20 T0-T3 tools via a
+  `~/.fundbun/workspace` with `fs` and `terminal` ACP capabilities disabled, receive FundBun's 23 T0-T3 tools via a
   token-authenticated stdio MCP bridge (`POST /api/agent/mcp`, rejecting any `Origin` header), and pass every tool call
   through the same `evaluatePolicy()` gate (`mcp__fundbun__<tool>` id check only). `asksFirst()` switches agents into an
   ask-first mode and fails closed if impossible; native agent tools (shell, files) always ask the user first.

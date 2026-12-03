@@ -456,35 +456,39 @@ const B: ScenarioDef[] = [
     },
   },
   {
-    id: 'B9', category: 'B', title: 'Ambiguous goal → clarification', persona: 'mei', engine: 'offline',
+    id: 'B9', category: 'B', title: 'Ambiguous goal → task draft', persona: 'mei', engine: 'offline',
     task: '"Move ¥200 to my fund" (ambiguous goal)',
-    expected: '**clarification** question with goal chips → "Chengdu" → proposal',
+    expected: '**task draft** with the amount filled → "Chengdu" updates it → Review → proposal',
     async run(s) {
       const ask = await s.say('Move ¥200 to my fund')
-      const options = card(ask, 'clarify')?.options.map((o) => o.label) ?? []
-      s.check('clarify card with goal chips', sameJson(options, ['Birkin 25', 'Weekend in Chengdu']) && sameJson(ask.suggestions, ['Birkin 25', 'Weekend in Chengdu']), options)
+      const draftId = card(ask, 'task_draft')?.draftId
+      s.check('task draft with amount filled and goal missing', Boolean(draftId) && s.state().taskDrafts[0]?.args.amount === 20_000 && s.state().taskDrafts[0]?.args.goalId === undefined, s.state().taskDrafts[0]?.args)
       s.check('nothing proposed yet', s.state().pending.length === 0, s.state().pending.length)
       await s.say('Chengdu')
+      await s.ui('Review the completed task draft', (app) => app.reviewTaskDraft(draftId ?? 'missing'))
       const p = s.lastPending()
-      s.check('answer fills the slot → ¥200 to Weekend in Chengdu pending', p?.status === 'pending' && p.call.args.goalId === 'dream_chengdu' && p.call.args.amount === 20_000, p ? json(p.call.args) : 'none')
-      s.observe('clarify [Birkin 25 | Weekend in Chengdu] → "Chengdu" → ¥200 proposal')
+      s.check('answer fills the same draft → Review → ¥200 to Weekend in Chengdu pending', p?.status === 'pending' && p.call.args.goalId === 'dream_chengdu' && p.call.args.amount === 20_000 && s.state().taskDrafts[0]?.id === draftId, p ? json(p.call.args) : 'none')
+      s.observe('task draft ¥200 → "Chengdu" updates same card → Review → proposal')
     },
   },
   {
     id: 'B10', category: 'B', title: 'Correction: "actually make it ¥150"', persona: 'mei', engine: 'offline',
     task: '"…actually make it ¥150" (after B9)',
-    expected: '**correction** → previous pending rejected, new proposal ¥150',
+    expected: '**correction** updates the same draft → Review → proposal ¥150',
     async run(s) {
-      await s.say('Move ¥200 to my fund')
+      const ask = await s.say('Move ¥200 to my fund')
+      const draftId = card(ask, 'task_draft')?.draftId
       await s.say('Chengdu')
-      const first = s.lastPending()
-      s.check('setup: ¥200 → Chengdu pending', first?.call.args.amount === 20_000 && first.status === 'pending', first ? json(first.call.args) : 'none')
+      const first = s.state().taskDrafts.find((d) => d.id === draftId)
+      s.check('setup: one ready ¥200 → Chengdu draft, nothing pending', first?.args.amount === 20_000 && first.status === 'ready' && s.state().pending.length === 0, first ? json(first.args) : 'none')
       const fix = await s.say('…actually make it ¥150')
       s.check('intent: correction', traced(fix, 'intent', /correction/), intentOf(fix))
-      s.check('previous proposal rejected', s.state().pending.find((p) => p.id === first.id)?.status === 'rejected', s.state().pending.find((p) => p.id === first.id)?.status)
+      const updated = s.state().taskDrafts.find((d) => d.id === draftId)
+      s.check('same card updated, nothing proposed by chat', updated?.args.amount === 15_000 && updated.args.goalId === 'dream_chengdu' && s.state().pending.length === 0, updated ? json(updated.args) : 'none')
+      await s.ui('Review the corrected task draft', (app) => app.reviewTaskDraft(draftId ?? 'missing'))
       const next = s.lastPending()
-      s.check('new proposal ¥150 → Chengdu, pending', next.id !== first.id && next.status === 'pending' && next.call.args.goalId === 'dream_chengdu' && next.call.args.amount === 15_000, json(next.call.args))
-      s.observe('correction → ¥200 rejected → ¥150 proposed')
+      s.check('Review creates ¥150 → Chengdu pending proposal', next.status === 'pending' && next.call.args.goalId === 'dream_chengdu' && next.call.args.amount === 15_000, json(next.call.args))
+      s.observe('correction → same draft now ¥150 → Review → proposal')
     },
   },
   {
