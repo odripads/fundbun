@@ -90,6 +90,16 @@ describe('LLM engine: tool loop', () => {
     expect(msg.cards?.some((c) => c.type === 'notice' && c.title === 'Unverified number removed')).toBe(true)
   })
 
+  it('corrects figures assigned to the wrong overview field and a contradictory month verdict', async () => {
+    const { host, engine } = setup([llmTool('get_overview', {}), llmText('You have spent ¥9,500 of your ¥12,080 target, so you are on target.')])
+    const msg = await engine.respond('How am I doing this month?')
+    expect(msg.grounding).toMatchObject({ ok: false, misassigned: ['¥9,500', '¥12,080'], contradictions: ['on target'] })
+    expect(msg.text).not.toContain('on target')
+    expect(msg.text).toMatch(/over budget/i)
+    expect(msg.text).toContain('¥12,080')
+    expect(auditOf(host, 'grounding_violation')[0].data.misassigned).toEqual(['¥9,500', '¥12,080'])
+  })
+
   it('a reply that is only an invented number is replaced by the on-device answer', async () => {
     const { engine } = setup([llmTool('get_overview', {}), llmText('¥31,415.92!')])
     const msg = await engine.respond('How am I doing this month?')

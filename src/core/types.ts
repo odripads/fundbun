@@ -763,6 +763,10 @@ export interface GroundingReport {
   checked: number
   /** numeric tokens in the reply that do not trace back to any tool result */
   ungrounded: string[]
+  /** real figures assigned to the wrong field, such as the target called spending */
+  misassigned?: string[]
+  /** advice or a month verdict that contradicts the tool result */
+  contradictions?: string[]
 }
 
 export interface RedactionReport {

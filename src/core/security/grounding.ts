@@ -15,6 +15,13 @@ export interface NumberToken {
   /** written with thousands separators */
   grouped: boolean
   decimals: number
+  index: number
+  length: number
+}
+
+export interface RoleSource {
+  tool: string
+  data: unknown
 }
 
 const MONTHS = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
@@ -69,6 +76,8 @@ export function extractNumbers(text: string): NumberToken[] {
       scaled: multiplier !== 1,
       grouped: int.includes(','),
       decimals: frac.length,
+      index: m.index,
+      length: m[0].length,
     })
   }
   return out
@@ -82,13 +91,20 @@ export function extractNumbers(text: string): NumberToken[] {
  * A displayed number matches a source value when the source rounds OR truncates to it at the displayed
  * precision ("3.4k" covers 3,350–3,499.99; "38%" covers 37.5–38.99).
  */
-export function checkGrounding(reply: string, sources: unknown[], currency: Currency, opts: { moneyOnly?: boolean } = {}): GroundingReport {
+export function checkGrounding(reply: string, sources: unknown[], currency: Currency, opts: { moneyOnly?: boolean; roleSources?: readonly RoleSource[] } = {}): GroundingReport {
   const pool = buildPool(sources, MINOR_PER_MAJOR[currency] ?? 100)
   // moneyOnly: a general answer (an essay, code) from the user's own AI: only amounts written as money are checked
   const tokens = extractNumbers(opts.moneyOnly ? withoutCode(reply) : reply).filter(isCheckable).filter((t) => !opts.moneyOnly || t.currency)
   const ungrounded: string[] = []
   for (const t of tokens) if (!isGrounded(t, pool) && !ungrounded.includes(t.raw)) ungrounded.push(t.raw)
-  return { ok: ungrounded.length === 0, checked: tokens.length, ungrounded }
+  const roles = opts.roleSources?.length ? checkRoles(reply, tokens, opts.roleSources, MINOR_PER_MAJOR[currency] ?? 100) : { misassigned: [], contradictions: [] }
+  return {
+    ok: ungrounded.length === 0 && roles.misassigned.length === 0 && roles.contradictions.length === 0,
+    checked: tokens.length,
+    ungrounded,
+    ...(roles.misassigned.length ? { misassigned: roles.misassigned } : {}),
+    ...(roles.contradictions.length ? { contradictions: roles.contradictions } : {}),
+  }
 }
 
 /**
@@ -138,6 +154,99 @@ function buildPool(sources: unknown[], minorPerMajor: number): Float64Array {
   }
   visit(sources, 0)
   return Float64Array.from(values).sort()
+}
+
+function checkRoles(reply: string, tokens: NumberToken[], sources: readonly RoleSource[], minorPerMajor: number): { misassigned: string[]; contradictions: string[] } {
+  const misassigned: string[] = []
+  const contradictions: string[] = []
+  const breakdown = [...sources].reverse().find((s) => s.tool === 'get_spending_breakdown')
+  const overview = [...sources].reverse().find((s) => s.tool === 'get_overview')
+  const moneyTokens = tokens.filter((t) => t.currency)
+  for (const token of moneyTokens) {
+    const categoryValue = breakdown ? categoryAmount(reply, token, breakdown.data) : undefined
+    if (categoryValue !== undefined) {
+      if (!isGrounded(token, buildPool([categoryValue], minorPerMajor))) addUnique(misassigned, token.raw)
+      continue
+    }
+    if (!overview) continue
+    const data = record(overview.data)
+    const field = namedAmountField(reply, token)
+    if (!field) continue
+    const expected = field === 'over' ? [data.delta, data.overBy] : field === 'left' ? [data.remaining] : field === 'safe' ? [data.safeToSpendToday] : [data[field]]
+    if (!isGrounded(token, buildPool(expected, minorPerMajor))) addUnique(misassigned, token.raw)
+  }
+  if (overview) {
+    const status = record(overview.data).status
+    if (status === 'over' || status === 'pace_over') findVerdicts(reply, ON_TARGET, contradictions)
+    if (status === 'under' || status === 'on_track') findVerdicts(reply, OVER_BUDGET, contradictions)
+  }
+  const affordability = [...sources].reverse().find((s) => s.tool === 'check_affordability')
+  if (affordability) {
+    const verdict = record(affordability.data).verdict
+    if (verdict === 'skip') findVerdicts(reply, GO_AHEAD, contradictions)
+    else if (verdict === 'go') findVerdicts(reply, SKIP_IT, contradictions)
+    else if (verdict === 'think') {
+      findVerdicts(reply, GO_AHEAD, contradictions)
+      findVerdicts(reply, SKIP_IT, contradictions)
+    }
+  }
+  return { misassigned, contradictions }
+}
+
+function addUnique(list: string[], value: string): void {
+  if (!list.includes(value)) list.push(value)
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function namedAmountField(reply: string, token: NumberToken): 'spent' | 'target' | 'left' | 'safe' | 'over' | 'projected' | undefined {
+  const before = reply.slice(Math.max(0, token.index - 70), token.index)
+  const after = reply.slice(token.index + token.length, token.index + token.length + 45)
+  if (/(?:\btarget\b|\btujuan\b|目标)[^.!?。！？]{0,20}$/i.test(before) || /^\s*(?:of\s+)?(?:your\s+)?(?:target|tujuan|目标)\b/i.test(after)) return 'target'
+  if (/(?:\bspent\b|\bspending\b|\bpengeluaran\b|花了|花费)[^.!?。！？]{0,30}$/i.test(before)) return 'spent'
+  if (/(?:\bleft\b|\bremaining\b|\bsisa\b|剩余)[^.!?。！？]{0,20}$/i.test(before) || /^\s*(?:left|remaining|sisa|剩余)\b/i.test(after)) return 'left'
+  if (/(?:\bsafe to spend\b|\baman untuk dibelanjakan\b|可花)[^.!?。！？]{0,20}$/i.test(before)) return 'safe'
+  if (/(?:\bover(?:\s+budget)?(?:\s+by)?\b|\boverspent\b|\bmelebihi anggaran\b|超支|超出预算)[^.!?。！？]{0,15}$/i.test(before) || /^\s*(?:over|above)\s+(?:budget|target)\b/i.test(after)) return 'over'
+  if (/(?:\bprojected\b|\bheading for\b|\bproyeksi\b|预计)[^.!?。！？]{0,25}$/i.test(before)) return 'projected'
+  return undefined
+}
+
+function categoryAmount(reply: string, token: NumberToken, data: unknown): number | undefined {
+  const rows = record(data).categories
+  if (!Array.isArray(rows)) return undefined
+  const before = reply.slice(Math.max(0, token.index - 90), token.index).toLowerCase()
+  const after = reply.slice(token.index + token.length, token.index + token.length + 50).toLowerCase()
+  let best: { distance: number; spent: unknown } | undefined
+  for (const value of rows) {
+    const row = record(value)
+    const aliases = [row.label, typeof row.category === 'string' ? row.category.replace(/_/g, ' ') : undefined, row.category === 'delivery' ? '外卖' : undefined, row.category === 'delivery' ? 'pengiriman' : undefined]
+    for (const alias of aliases) {
+      if (typeof alias !== 'string' || alias.length < 3) continue
+      const name = alias.toLowerCase()
+      const beforeIndex = before.lastIndexOf(name)
+      const afterIndex = after.indexOf(name)
+      const distance = beforeIndex >= 0 ? before.length - beforeIndex - name.length : afterIndex >= 0 ? afterIndex + name.length + 90 : Number.POSITIVE_INFINITY
+      if (distance <= 45 && (!best || distance < best.distance)) best = { distance, spent: row.spent }
+    }
+  }
+  return typeof best?.spent === 'number' ? best.spent : undefined
+}
+
+const ON_TARGET = [/\bon target\b/gi, /\bon track\b/gi, /\btepat sasaran\b/gi, /达标/g]
+const OVER_BUDGET = [/\bover budget\b/gi, /\bover(?:\s+your)?\s+target\b/gi, /\bmelebihi anggaran\b/gi, /超出预算|超支/g]
+const GO_AHEAD = [/\bgo for it\b/gi, /\beasily afford\b/gi, /\byou can afford\b/gi, /\byes,?\s+go ahead\b/gi]
+const SKIP_IT = [/\bskip (?:it|them|this|the)\b/gi, /\bdo not buy\b/gi, /\bdon['’]t buy\b/gi, /\bcan['’]t afford\b/gi, /\bcannot afford\b/gi]
+
+function findVerdicts(reply: string, patterns: RegExp[], out: string[]): void {
+  for (const pattern of patterns) {
+    for (const match of reply.matchAll(pattern)) {
+      const before = reply.slice(Math.max(0, match.index - 18), match.index)
+      if (/(?:\bnot\b|\bnever\b|\btidak\b|不)\s*$/i.test(before)) continue
+      addUnique(out, match[0])
+    }
+  }
 }
 
 function lowerBound(arr: Float64Array, x: number): number {

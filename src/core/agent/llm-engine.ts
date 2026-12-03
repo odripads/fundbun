@@ -14,7 +14,7 @@ import { understand } from './nlu'
 import { nluContext, respondOffline, toneOf, type Reply } from './offline-engine'
 import { PROMPT_VERSION, buildSystemPrompt } from './prompts'
 import { TOOL_SPECS, isToolName, llmToolDefinitions } from './specs'
-import { currencyOf, errorText } from './support'
+import { currencyOf, errorText, moneyCopy } from './support'
 import { addNotice, trace, type Turn } from './turn'
 import { composeReply, suggestionsFor } from './voice'
 import { reasonIn } from './voice-i18n'
@@ -250,9 +250,9 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
     trace(turn, 'llm', 'Model returned an empty reply', {})
     text = offlineSummary(host, turn, reads)
   }
-  const grounding = (reply: string) => checkGrounding(reply, [turn.sources, userText], currencyOf(state), { moneyOnly: general })
+  const grounding = (reply: string) => checkGrounding(reply, [turn.sources, userText], currencyOf(state), { moneyOnly: general, ...(general ? {} : { roleSources: reads }) })
   const report = grounding(text)
-  trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Ungrounded numbers: ${report.ungrounded.join(', ')}`, report)
+  trace(turn, 'grounding', report.ok ? `Grounded: ${report.checked} numbers checked` : `Grounding corrections: ${[...report.ungrounded, ...(report.misassigned ?? []), ...(report.contradictions ?? [])].join(', ')}`, report)
   if (!report.ok) text = repairGrounding(host, turn, text, report, reads, (reply) => grounding(reply).ok)
   if (!general) text = guardClaims(host, turn, text, reads)
   const intent = reads[0] ? TOOL_INTENT[reads[0].tool] ?? 'unknown' : 'unknown'
@@ -260,15 +260,58 @@ export function finish(host: AgentHost, turn: Turn, userText: string, raw: strin
 }
 
 function repairGrounding(host: AgentHost, turn: Turn, text: string, report: GroundingReport, reads: ReadResult[], isGrounded: (reply: string) => boolean): string {
-  host.audit('system', 'grounding_violation', 'The model\'s reply contained numbers that no tool returned; corrected before showing it', {
-    ungrounded: report.ungrounded, checked: report.checked, engine: 'llm', turnId: turn.id,
+  const misassigned = report.misassigned ?? []
+  const contradictions = report.contradictions ?? []
+  const issues = [...report.ungrounded, ...misassigned, ...contradictions]
+  const roleOnly = report.ungrounded.length === 0
+  host.audit('system', 'grounding_violation', roleOnly ? 'The model assigned a figure to the wrong field or contradicted a tool verdict; corrected before showing it' : 'The model\'s reply contained numbers that no tool returned; corrected before showing it', {
+    ungrounded: report.ungrounded, misassigned, contradictions, checked: report.checked, engine: 'llm', turnId: turn.id,
   })
-  const stripped = withoutUngrounded(text, report.ungrounded)
+  const stripped = withoutUngrounded(text, issues)
   // fail closed: what is left is checked again (a number kept inside a code block of a money answer still counts)
-  const fixed = stripped.replace(/\s+/g, '').length >= 20 && isGrounded(stripped) ? stripped : offlineSummary(host, turn, reads)
-  addNotice(turn, 'info', 'Unverified number removed', `I removed ${report.ungrounded.join(', ')} from my answer because none of your data backs it up.`, 'grounding')
-  trace(turn, 'grounding', fixed === stripped ? 'Ungrounded sentences removed' : 'Reply replaced with the on-device answer', { removed: report.ungrounded })
+  let fixed = stripped.replace(/\s+/g, '').length >= 20 && isGrounded(stripped) ? stripped : offlineSummary(host, turn, reads)
+  if (contradictions.length) fixed = withToolVerdict(fixed, reads, turn.lang ?? 'en')
+  if (misassigned.length) fixed = withCategoryFact(host, fixed, reads, turn.lang ?? 'en')
+  addNotice(
+    turn,
+    'info',
+    roleOnly ? 'Money detail corrected' : 'Unverified number removed',
+    roleOnly ? `I corrected ${issues.join(', ')} because it did not match the tool result or card.` : `I removed ${issues.join(', ')} from my answer because none of your data backs it up.`,
+    'grounding',
+  )
+  trace(turn, 'grounding', fixed === stripped ? 'Incorrect sentences removed' : 'Reply replaced with the on-device answer', { removed: issues, misassigned, contradictions })
   return fixed
+}
+
+function withCategoryFact(host: AgentHost, text: string, reads: ReadResult[], lang: 'en' | 'zh' | 'id'): string {
+  const breakdown = [...reads].reverse().find((r) => r.tool === 'get_spending_breakdown')
+  if (!breakdown || !breakdown.data || typeof breakdown.data !== 'object' || /biggest category|kategori terbesar|最大类别/i.test(text)) return text
+  const categories = (breakdown.data as { categories?: unknown }).categories
+  if (!Array.isArray(categories) || !categories.length) return text
+  const top = categories[0]
+  if (!top || typeof top !== 'object') return text
+  const row = top as { label?: unknown; category?: unknown; spent?: unknown }
+  if (typeof row.spent !== 'number') return text
+  const label = typeof row.label === 'string' ? row.label : typeof row.category === 'string' ? row.category : 'Other'
+  const amount = moneyCopy(host.state())(row.spent)
+  const summary = lang === 'zh' ? `本月最大类别是${label}，为${amount}。` : lang === 'id' ? `Kategori terbesarmu bulan ini adalah ${label}, sebesar ${amount}.` : `Your biggest category this month is ${label} at ${amount}.`
+  return `${summary} ${text}`
+}
+
+function withToolVerdict(text: string, reads: ReadResult[], lang: 'en' | 'zh' | 'id'): string {
+  const affordability = [...reads].reverse().find((r) => r.tool === 'check_affordability')
+  if (affordability && affordability.data && typeof affordability.data === 'object') {
+    const verdict = (affordability.data as { verdict?: unknown }).verdict
+    if (verdict === 'skip' && !/\bskip\b|跳过|lewati/i.test(text)) return `${lang === 'zh' ? '这次最好先跳过。' : lang === 'id' ? 'Sebaiknya lewati dulu untuk sekarang.' : 'Better skip it for now.'} ${text}`
+    if (verdict === 'think' && !/\bthink\b|考虑|pikir/i.test(text)) return `${lang === 'zh' ? '这次需要再考虑一下。' : lang === 'id' ? 'Yang ini perlu dipikirkan dulu.' : 'This one needs a think first.'} ${text}`
+    if (verdict === 'go' && !/\bgo\b|可以|boleh/i.test(text)) return `${lang === 'zh' ? '检查结果是可负担。' : lang === 'id' ? 'Hasil ceknya boleh.' : 'The affordability check says go.'} ${text}`
+  }
+  const overview = [...reads].reverse().find((r) => r.tool === 'get_overview')
+  if (!overview || !overview.data || typeof overview.data !== 'object') return text
+  const status = (overview.data as { status?: unknown }).status
+  if ((status === 'over' || status === 'pace_over') && !/\bover budget\b|超出预算|melebihi anggaran/i.test(text)) return `${lang === 'zh' ? '这个月超出预算了。' : lang === 'id' ? 'Bulan ini melebihi anggaran.' : 'You are over budget.'} ${text}`
+  if ((status === 'under' || status === 'on_track') && !/\bon target\b|\bon track\b|达标|tepat sasaran/i.test(text)) return `${lang === 'zh' ? '这个月目前达标。' : lang === 'id' ? 'Bulan ini masih tepat sasaran.' : 'You are on target.'} ${text}`
+  return text
 }
 
 /**
