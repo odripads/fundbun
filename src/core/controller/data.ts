@@ -55,7 +55,7 @@ function hasMatchingPurchase(refund: Transaction, txns: readonly Transaction[]):
   return Boolean(merchant) && txns.some((t) => t.amount < 0 && -t.amount >= refund.amount && t.date <= refund.date && t.currency === refund.currency && merchantRoot(t.merchant) === merchant)
 }
 
-export function similarMerchant(a: string, b: string): boolean {
+function similarMerchant(a: string, b: string): boolean {
   const left = merchantRoot(a)
   const right = merchantRoot(b)
   if (!left || !right) return false
@@ -99,12 +99,14 @@ function reviewReason(draft: AppState, t: Transaction): ImportReviewItem['reason
  *    skips every row while two identical coffees in a new file both land.
  * 4. A statement row whose amount equals a hand-entered purchase within RECONCILE_WINDOW_DAYS days (the shop is
  *    usually worded differently): the same purchase, kept once in the user's own words. Nearest date wins.
- * 5. A similar statement merchant with the same amount within two days, another amount on the same day, or a paid
+ * 5. A refund nets only against an earlier matching purchase; otherwise it waits for review.
+ * 6. A similar statement merchant with the same amount within two days, another amount on the same day, or a paid
  *    row that does not match a paid bank bill is held for review instead of counted.
- * 6. Otherwise it is new.
+ * 7. Otherwise it is new.
  *
  * Known limit: two statement files that describe the same purchase with dissimilar shop names (a WeChat Pay export
- * and the bank card that funded it) cannot be told apart from two purchases, so both are kept.
+ * and the bank card that funded it) cannot be told apart from two purchases, so both are kept. Distinct wallet order
+ * numbers remain strong evidence of separate purchases.
  */
 export function mergeTransactions(draft: AppState, incoming: Transaction[]): MergeResult {
   const ledger = draft.bank.transactions

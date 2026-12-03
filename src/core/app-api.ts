@@ -302,7 +302,8 @@ export interface AppApi {
   /**
    * Import a statement file. Safe to call with several files for the same month and with files that overlap: rows
    * already on the ledger are skipped, and a row that matches a purchase the user typed in or scanned is counted once
-   * (`matched`, included in `skipped`).
+   * (`matched`, included in `skipped`). Suspicious refunds, near-duplicates and paid rows are held in `importReview`
+   * instead of counted; `review` is their count and `resolveImportReview` makes the user's decision.
    */
   importCsv(text: string): { added: number; skipped: number; matched: number; review?: number; errors: string[] }
   /** count a held statement row, or drop it; neither path runs an AI or moves money */
