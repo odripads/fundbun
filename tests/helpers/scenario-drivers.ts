@@ -1,5 +1,6 @@
 import type { AgentEngine } from '../../src/core/agent/host'
 import { createAgentEngine } from '../../src/core/agent/runtime'
+import { editTaskDraft, reviewTaskDraft } from '../../src/core/agent/task-drafts'
 import { createTestApp, memoryStorage, type StorageLike } from '../../src/core/app'
 import { computeMirror } from '../../src/core/finance'
 import type { AppState, Autonomy, ChatMessage, Mandate, MirrorState, PendingAction, SuggestedAction, TripwireEvent } from '../../src/core/types'
@@ -11,6 +12,8 @@ export interface Driver {
   send(text: string): Promise<ChatMessage>
   xray(text: string): Promise<ChatMessage>
   approve(id: string, pin?: string): Promise<{ ok: boolean; error?: string }>
+  updateDraft(id: string, patch: Record<string, unknown>): { ok: boolean; error?: string }
+  reviewDraft(id: string): Promise<{ ok: boolean; error?: string; pendingId?: string }>
   reject(id: string): void
   undo(id: string): { ok: boolean; error?: string }
   propose(action: SuggestedAction): Promise<PendingAction>
@@ -47,6 +50,8 @@ export function fakeDriver(persona: 'mei' | 'arif' = 'mei'): Driver & { host: Fa
       const code = host.state().bank.confirmations?.find((c) => c.bindingHash === p?.bindingHash)?.code
       return engine.approve(id, undefined, code)
     },
+    updateDraft: (id, patch) => editTaskDraft(host, id, patch),
+    reviewDraft: async (id) => reviewTaskDraft(host, id),
     reject: (id) => engine.reject(id),
     undo: (id) => engine.undo(id),
     propose: (a) => engine.propose(a, 'user'),
@@ -108,6 +113,8 @@ export function appDriver(persona: 'mei' | 'arif' = 'mei', storage: StorageLike 
       const code = app.getSnapshot().state.bank.confirmations?.find((c) => c.bindingHash === p?.bindingHash)?.code
       return app.approveAction(id, undefined, code)
     },
+    updateDraft: (id, patch) => app.updateTaskDraft(id, patch),
+    reviewDraft: (id) => app.reviewTaskDraft(id),
     reject: (id) => app.rejectAction(id),
     undo: (id) => app.undoAction(id),
     propose: (a) => app.runSuggestedAction(a),

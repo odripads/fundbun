@@ -354,6 +354,13 @@ function updateDraft(host: AgentHost, existing: TaskDraft, patch: Record<string,
   return { ok: true }
 }
 
+function completeGoalCommand(host: AgentHost, draft: TaskDraft, text: string): boolean {
+  if (draft.tool !== 'transfer_to_goal' && draft.tool !== 'withdraw_from_goal') return false
+  const nlu = understand(text, nluContextOf(host.state(), []))
+  const intent = draft.tool === 'transfer_to_goal' ? 'save_to_goal' : 'withdraw_goal'
+  return nlu.intent === intent && Boolean(nlu.slots.goalId && nlu.slots.amount)
+}
+
 export function respondToTaskDraft(host: AgentHost, turn: Turn, text: string): DraftReply | null {
   const existing = currentDraft(host.state())
   if (!existing) return null
@@ -372,6 +379,16 @@ export function respondToTaskDraft(host: AgentHost, turn: Turn, text: string): D
       host.audit('user', 'user_action', `Task draft cancelled: ${taskDraftTitle(draft)}`, { type: 'task_draft', draftId: draft.id, tool: draft.tool })
     })
     return { text: lang === 'zh' ? '好的，草稿已取消，什么都没有执行。' : lang === 'id' ? 'Siap, draf dibatalkan. Tidak ada yang dijalankan.' : 'Okay, the draft is cancelled. Nothing ran.', intent: 'interrupt', suggestions: [] }
+  }
+  if (!act && completeGoalCommand(host, existing, text)) {
+    host.mutate((state) => {
+      const draft = state.taskDrafts.find((d) => d.id === existing.id)
+      if (!draft) return
+      draft.status = 'cancelled'
+      draft.updatedAt = host.now()
+      host.audit('user', 'user_action', `Task draft replaced by a new request: ${taskDraftTitle(draft)}`, { type: 'task_draft', draftId: draft.id, tool: draft.tool })
+    })
+    return null
   }
   addCard(turn, { type: 'task_draft', draftId: existing.id })
   if (act?.act === 'affirm') return { text: taskDraftReply(host, existing, false), intent: existing.intent, suggestions: [] }

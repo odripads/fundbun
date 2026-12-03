@@ -265,12 +265,17 @@ describe.each(DRIVERS)('scenarios B · safe execution & user control (%s)', (_na
     expect(lastPending(d).status).toBe('pending')
   })
 
-  it('B9 + B10 ambiguous goal → clarification chips → "Chengdu" → proposal → "actually make it ¥150"', async () => {
+  it('B9 + B10 ambiguous goal → draft → "Chengdu" → Review → proposal → "actually make it ¥150"', async () => {
     const d = make('mei')
     const ask = await d.send('Move ¥200 to my fund')
-    expect(card(ask, 'clarify')!.options.map((o) => o.label)).toEqual(['Birkin 25', 'Weekend in Chengdu'])
-    expect(ask.suggestions).toEqual(['Birkin 25', 'Weekend in Chengdu'])
-    await d.send('Chengdu')
+    const draftId = card(ask, 'task_draft')?.draftId
+    expect(draftId).toBeTruthy()
+    expect(d.state().pending).toHaveLength(0)
+    const filled = await d.send('Chengdu')
+    expect(card(filled, 'task_draft')?.draftId).toBe(draftId)
+    expect(d.state().taskDrafts.find((draft) => draft.id === draftId)?.args).toMatchObject({ goalId: 'dream_chengdu', amount: 20_000 })
+    expect(d.state().pending).toHaveLength(0)
+    await d.reviewDraft(draftId!)
     const first = lastPending(d)
     expect(first).toMatchObject({ status: 'pending', call: { args: { goalId: 'dream_chengdu', amount: 20_000 } } })
     const fix = await d.send('…actually make it ¥150')
@@ -666,8 +671,8 @@ describe.each(DRIVERS)('review fixes · understanding and answers (%s)', (_name,
   it('F4 an explicit new command during an open question starts that command; a second miss releases the question', async () => {
     const d = make('mei')
     const ask = await d.send('Move some money to Birkin')
-    expect(d.state().dialogue.pendingClarification?.missing).toBe('amount')
-    expect(clarifyOptions(ask).length).toBeGreaterThan(0)
+    expect(card(ask, 'task_draft')).toBeTruthy()
+    expect(d.state().taskDrafts[0]?.args).toMatchObject({ goalId: 'dream_birkin' })
     await d.send('Move ¥300 to Chengdu')
     expect(lastPending(d)).toMatchObject({ status: 'pending', call: { tool: 'transfer_to_goal', args: { goalId: 'dream_chengdu', amount: 30_000 } } })
     expect(d.state().dialogue.pendingClarification).toBeUndefined()
@@ -691,12 +696,16 @@ describe.each(DRIVERS)('review fixes · understanding and answers (%s)', (_name,
     expect(lastPending(d)).toMatchObject({ call: { tool: 'cancel_subscription', args: { recurringId: 'rec_youku' } }, decision: { decision: 'step_up' } })
   })
 
-  it('F6 vague requests ask instead of guessing: a move with no goal, a bare amount, a weak classifier guess', async () => {
+  it('F6 vague requests open a draft instead of guessing: a move with no goal, a bare amount, a weak classifier guess', async () => {
     const d = make('mei')
     const move = await d.send('move some money')
-    expect(clarifyOptions(move)).toEqual(['Birkin 25', 'Weekend in Chengdu'])
+    const draftId = card(move, 'task_draft')?.draftId
+    expect(draftId).toBeTruthy()
+    expect(d.state().taskDrafts.find((draft) => draft.id === draftId)?.args).toEqual({})
     await d.send('Birkin')
     await d.send('¥150')
+    expect(d.state().pending).toHaveLength(0)
+    await d.reviewDraft(draftId!)
     expect(lastPending(d)).toMatchObject({ call: { tool: 'transfer_to_goal', args: { goalId: 'dream_birkin', amount: 15_000 } } })
     const bare = await d.send('¥300')
     expect(tools(bare)).toEqual([])
@@ -888,7 +897,9 @@ describe.each(DRIVERS)('review fixes · actions, corrections and undo (%s)', (_n
     expect(lastPending(d)).toMatchObject({ status: 'pending', call: { tool: 'transfer_to_goal', args: { amount: 50_000 } } })
     const all = await d.send('move all my money to the Birkin')
     expect(textOf(all)).toMatch(/up to ¥500 per move/)
-    expect(clarifyOptions(all)[0]).toBe('¥500')
+    expect(card(all, 'task_draft')).toBeTruthy()
+    expect(d.state().taskDrafts.at(-1)?.args).toMatchObject({ goalId: 'dream_birkin' })
+    expect(d.state().taskDrafts.at(-1)?.args.amount).toBeUndefined()
     const a = make('arif')
     const spotify = await a.send('batalkan langganan spotify')
     expect(textOf(spotify)).toMatch(/Spotify/)
@@ -997,17 +1008,19 @@ describe.each(DRIVERS)('review fixes · security (%s)', (_name, make) => {
 })
 
 describe('review fixes · F29 bills that share a name (fake host)', () => {
-  it('clarifies among the matching bills only, told apart by period', async () => {
+  it('opens a draft instead of guessing between matching bills', async () => {
     const d = fakeDriver('mei')
     d.host.edit((draft) => {
       const sep = draft.bank.bills.find((b) => b.id === 'bill_electricity_2026-09')!
       draft.bank.bills.push({ ...structuredClone(sep), id: 'bill_electricity_2026-10', period: '2026-10', amountDue: 24_069, dueDate: '2026-11-28', rawText: undefined })
     })
     const msg = await d.send('Pay my electricity bill')
-    const options = clarifyOptions(msg)
-    expect(options).toHaveLength(2)
-    expect(options.every((o) => /^Electricity · (?:Sep|Oct) ¥/.test(o))).toBe(true)
-    await d.send(options[0])
+    const draftId = card(msg, 'task_draft')?.draftId
+    expect(draftId).toBeTruthy()
+    expect(d.state().taskDrafts.find((draft) => draft.id === draftId)?.args.billId).toBeUndefined()
+    expect(d.state().pending).toHaveLength(0)
+    expect(d.updateDraft(draftId!, { billId: 'bill_electricity_2026-09' }).ok).toBe(true)
+    await d.reviewDraft(draftId!)
     expect(lastPending(d)).toMatchObject({ call: { tool: 'pay_bill', args: { billId: 'bill_electricity_2026-09' } } })
   })
 })
