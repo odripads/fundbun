@@ -99,3 +99,29 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+.review {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+
+.reviewTitle {
+  font-weight: 680;
+}
+
+.reviewMeta {
+  margin-top: var(--s-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.reviewActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}

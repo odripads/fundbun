@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Transaction } from '../types'
-import { RECONCILE_WINDOW_DAYS, mergeTransactions } from './data'
+import { RECONCILE_WINDOW_DAYS, mergeTransactions, resolveImportReviewIn } from './data'
 import { emptyState } from './state'
 
 let n = 0
@@ -130,5 +130,53 @@ describe('mergeTransactions — several statements and typed-in spending in one 
     mergeTransactions(s, [txn('csv_2', '2026-10-09', 100, 'B'), txn('csv_1', '2026-10-02', 100, 'A')])
     mergeTransactions(s, [txn('csv_3', '2026-10-05', 100, 'C')])
     expect(s.bank.transactions.map((t) => t.date)).toEqual(['2026-10-02', '2026-10-05', '2026-10-09'])
+  })
+})
+
+describe('mergeTransactions — matched and unmatched refunds', () => {
+  it('nets a legitimate refund against an earlier purchase with no extra step', () => {
+    const s = ledger([txn('csv_purchase', '2026-10-01', 5000, 'Meituan Delivery')])
+    const r = mergeTransactions(s, [txn('csv_refund', '2026-10-02', -2000, 'Meituan Delivery refund 退款')])
+    expect(r.added).toHaveLength(1)
+    expect(r.review).toEqual([])
+    expect(s.importReview).toBeUndefined()
+    expect(sum(s)).toBe(-3000)
+  })
+
+  it('accepts a matching same-day refund even when the row has no time', () => {
+    const purchase = txn('csv_purchase', '2026-10-01', 5000, 'Meituan Delivery')
+    const refund = txn('csv_refund', '2026-10-01', -2000, 'Meituan Delivery refund')
+    delete refund.time
+    const s = ledger([purchase])
+    expect(mergeTransactions(s, [refund]).added).toHaveLength(1)
+    expect(s.importReview).toBeUndefined()
+  })
+
+  it('holds a refund with no matching purchase, or one larger than that purchase', () => {
+    const s = ledger([txn('csv_purchase', '2026-10-01', 1000, 'Meituan Delivery')])
+    const missing = mergeTransactions(s, [txn('csv_missing', '2026-10-02', -2000, 'Pinduoduo refund')])
+    const excessive = mergeTransactions(s, [txn('csv_excessive', '2026-10-02', -2000, 'Meituan Delivery refund')])
+    expect(missing.review[0].reason).toBe('unmatched_refund')
+    expect(excessive.review[0].reason).toBe('unmatched_refund')
+    expect(s.bank.transactions).toHaveLength(1)
+    expect(s.importReview).toHaveLength(2)
+    expect(sum(s)).toBe(-1000)
+  })
+
+  it('accepts or ignores a held row explicitly and skips it on a repeated import', () => {
+    const s = ledger()
+    const row = txn('csv_refund', '2026-10-02', -2000, 'Pinduoduo refund')
+    const r = mergeTransactions(s, [row])
+    expect(r.review).toHaveLength(1)
+    expect(mergeTransactions(s, [row])).toMatchObject({ added: [], duplicates: 1, review: [] })
+    expect(resolveImportReviewIn(s, r.review[0].id, false, '2026-10-22T00:00:00.000Z')).toEqual({ ok: true })
+    expect(s.bank.transactions).toEqual([])
+    expect(s.importReview).toBeUndefined()
+
+    const again = mergeTransactions(s, [row])
+    expect(resolveImportReviewIn(s, again.review[0].id, true, '2026-10-22T00:00:00.000Z')).toEqual({ ok: true })
+    expect(s.bank.transactions.map((t) => t.id)).toEqual([row.id])
+    expect(sum(s)).toBe(2000)
+    expect(s.importReview).toBeUndefined()
   })
 })

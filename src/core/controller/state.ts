@@ -1,7 +1,7 @@
 import { CATEGORIES } from '../categories'
 import { CURRENCY_SYMBOL } from '../money'
 import { defaultMandate } from '../security/policy'
-import type { Account, AppSettings, AppState, BankState, BudgetPlan, CategoryBudget, CheckIns, Consent, Currency, DailyPlan, FinanceContext, ISODate, Mandate, ManualSubscription, Minor, Profile, Tone, TripwireKind, YearMonth } from '../types'
+import type { Account, AppSettings, AppState, BankState, BudgetPlan, CategoryBudget, CheckIns, Consent, Currency, DailyPlan, FinanceContext, ImportReviewItem, ISODate, Mandate, ManualSubscription, Minor, Profile, Tone, TripwireKind, YearMonth } from '../types'
 import { CHECKING_ID, DEFAULT_SEED } from './constants'
 import { isRecord, safely } from './util'
 
@@ -190,7 +190,13 @@ export function parseState(raw: unknown): AppState | null {
     ...parseCheckIns(raw.checkIns),
     ...parseDailyPlan(raw.dailyPlan),
     ...parseSubscriptions(raw.subscriptions),
+    ...parseImportReview(raw.importReview),
   }
+}
+
+function parseImportReview(raw: unknown): { importReview?: ImportReviewItem[] } {
+  const items = records<ImportReviewItem>(raw, (r) => isStr(r.id) && isStr(r.reason) && isRecord(r.transaction) && isStr(r.transaction.id) && isNum(r.transaction.amount))
+  return items.length ? { importReview: items } : {}
 }
 
 /** Hand-added subscriptions of a save: complete records only. */

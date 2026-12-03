@@ -5,7 +5,7 @@ import { uid } from '../ids'
 import { fmt } from '../money'
 import type { SandboxBank } from '../sandbox/bank'
 import type { CsvImportResult } from '../sandbox/csv'
-import type { AppState, CategoryId, ISODateTime, Transaction, TripwireEvent, YearMonth } from '../types'
+import type { AppState, CategoryId, ImportReviewItem, ISODateTime, Transaction, TripwireEvent, YearMonth } from '../types'
 import { appendAudit } from './audit'
 import { applyTripwires, currencyOf, retireStaleEvents } from './tripwires'
 import { isIntIn, isNonEmptyString, isPosInt } from './util'
@@ -35,6 +35,24 @@ export interface MergeResult {
   duplicates: number
   /** statement rows that matched a purchase the user had already typed in, scanned or captured: counted once */
   matched: number
+  /** rows held for the user instead of added to the ledger */
+  review: ImportReviewItem[]
+}
+
+const REFUND_RE = /\b(?:refund|refunded|reversal|reversed|pengembalian(?:\s+dana)?)\b|退款/i
+const MERCHANT_NOISE_RE = /\b(?:refund|refunded|reversal|reversed|subscription|cancelled|canceled|duplicate|charge|membership|rent|payment|paid|bill)\b|退款|取消订阅|重复扣款/gi
+
+function merchantRoot(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(MERCHANT_NOISE_RE, ' ').replace(/[\p{P}\p{S}]+/gu, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function isRefund(t: Transaction): boolean {
+  return t.amount > 0 && (t.flags?.includes('refund') === true || REFUND_RE.test(`${t.merchant} ${t.description} ${t.memo ?? ''}`))
+}
+
+function hasMatchingPurchase(refund: Transaction, txns: readonly Transaction[]): boolean {
+  const merchant = merchantRoot(refund.merchant)
+  return Boolean(merchant) && txns.some((t) => t.amount < 0 && -t.amount >= refund.amount && t.date <= refund.date && t.currency === refund.currency && merchantRoot(t.merchant) === merchant)
 }
 
 /**
@@ -68,10 +86,16 @@ export function mergeTransactions(draft: AppState, incoming: Transaction[]): Mer
   /** ledger rows already paired with an incoming row in this merge */
   const paired = new Set<string>()
   const added: Transaction[] = []
+  const review: ImportReviewItem[] = []
+  const held = new Set((draft.importReview ?? []).map((item) => txnKey(item.transaction)))
   let duplicates = 0
   let matched = 0
 
   for (const t of incoming) {
+    if (held.has(txnKey(t))) {
+      duplicates++
+      continue
+    }
     if (t.id.startsWith('manual_')) {
       // every typed-in entry has its own id, so the same id again is the same submit replayed
       if (ids.has(t.id)) {
@@ -109,12 +133,17 @@ export function mergeTransactions(draft: AppState, incoming: Transaction[]): Mer
         }
       }
     }
+    if (isRefund(t) && !hasMatchingPurchase(t, [...ledger, ...added])) {
+      review.push({ id: `review_${t.id}`, transaction: t, reason: 'unmatched_refund' })
+      continue
+    }
     const txn = ids.has(t.id) ? { ...t, id: uid('txn') } : t
     ids.add(txn.id)
     added.push(txn)
   }
   draft.bank.transactions = [...ledger, ...added].sort(byDateTime)
-  return { added, duplicates, matched }
+  if (review.length) draft.importReview = [...(draft.importReview ?? []), ...review]
+  return { added, duplicates, matched, review }
 }
 
 export interface TxnFilter {
@@ -197,11 +226,29 @@ export function advanceDaysIn(
 
 export interface ImportSummary {
   added: number
-  /** rows not added: unreadable or not purchases, already on the ledger, or matched to a hand-entered purchase */
+  /** rows not added: unreadable or not purchases, already on the ledger, matched, or held for review */
   skipped: number
   /** of the skipped rows, how many matched a purchase the user had already typed in or scanned */
   matched: number
+  /** rows held out of every total until the user decides */
+  review?: number
   errors: string[]
+}
+
+export function resolveImportReviewIn(draft: AppState, id: string, accept: boolean, ts: ISODateTime): { ok: boolean } {
+  const item = (draft.importReview ?? []).find((r) => r.id === id)
+  if (!item) return { ok: false }
+  draft.importReview = (draft.importReview ?? []).filter((r) => r.id !== id)
+  if (!draft.importReview.length) delete draft.importReview
+  if (accept) {
+    draft.bank.transactions = [...draft.bank.transactions, item.transaction].sort(byDateTime)
+    if (ym(item.transaction.date) === ym(draft.bank.today)) applyTripwires(draft, [item.transaction], ts)
+    syncExpectedBills(draft.bank, draft.subscriptions)
+  }
+  appendAudit(draft, ts, 'user', 'data_import', `${accept ? 'Accepted' : 'Ignored'} held statement row: ${item.reason}`, {
+    reviewId: id, reason: item.reason, accepted: accept, merchant: item.transaction.merchant, amount: item.transaction.amount,
+  })
+  return { ok: true }
 }
 
 /**
@@ -209,12 +256,12 @@ export interface ImportSummary {
  * months of history does not flood the user with stale "single purchase" alerts.
  */
 export function importParsedIn(draft: AppState, parsed: CsvImportResult, ts: ISODateTime): ImportSummary {
-  const { added, duplicates, matched } = mergeTransactions(draft, parsed.transactions)
+  const { added, duplicates, matched, review } = mergeTransactions(draft, parsed.transactions)
   syncExpectedBills(draft.bank, draft.subscriptions)
   const month = ym(draft.bank.today)
   applyTripwires(draft, added.filter((t) => ym(t.date) === month), ts)
   appendAudit(draft, ts, 'user', 'data_import', `Imported ${added.length} transaction(s) from CSV`, {
-    added: added.length, duplicates, matched, skipped: parsed.skipped, errors: parsed.errors.length, format: parsed.format,
+    added: added.length, duplicates, matched, review: review.length, skipped: parsed.skipped, errors: parsed.errors.length, format: parsed.format,
   })
-  return { added: added.length, skipped: parsed.skipped + duplicates + matched, matched, errors: parsed.errors }
+  return { added: added.length, skipped: parsed.skipped + duplicates + matched + review.length, matched, ...(review.length ? { review: review.length } : {}), errors: parsed.errors }
 }

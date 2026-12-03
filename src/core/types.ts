@@ -108,6 +108,14 @@ export interface Transaction {
 }
 
 /** A single spending item parsed from an email or a receipt, awaiting the user's Confirm/Edit. */
+export type ImportReviewReason = 'unmatched_refund' | 'near_duplicate' | 'amount_mismatch' | 'paid_unmatched'
+
+export interface ImportReviewItem {
+  id: string
+  transaction: Transaction
+  reason: ImportReviewReason
+}
+
 export interface SpendingCandidate {
   /** stable id from the source (email id / receipt hash) so a re-fetch doesn't re-add */
   id: string
@@ -1146,6 +1154,8 @@ export interface AppState {
   dailyPlan?: DailyPlan
   /** subscriptions the user added by hand */
   subscriptions?: ManualSubscription[]
+  /** statement rows held out of the ledger until the user accepts or ignores them */
+  importReview?: ImportReviewItem[]
 }
 
 /** The daily check-in habit (finance/checkin). */

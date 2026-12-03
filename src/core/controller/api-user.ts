@@ -16,6 +16,7 @@ import {
   importParsedIn,
   mergeTransactions,
   purchaseError,
+  resolveImportReviewIn,
   simulatePurchaseIn,
   type ImportSummary,
 } from './data'
@@ -86,6 +87,11 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
     } catch (e) {
       return emptyImport(errorMessage(e))
     }
+  }
+
+  function resolveImportReview(id: string, accept: boolean): { ok: boolean } {
+    if (core.lock.locked || !store.get().profile) return { ok: false }
+    return store.mutate((draft) => resolveImportReviewIn(draft, id, accept, core.now()))
   }
 
   function addSpending(candidates: SpendingCandidate[]): { added: number; duplicates: number } {
@@ -347,6 +353,7 @@ export function createUserApi(core: Core, onLlmGranted: () => void): UserApi {
 
     // ── data ──
     importCsv,
+    resolveImportReview,
     addSpending,
     markBillPaid,
     unmarkBillPaid,

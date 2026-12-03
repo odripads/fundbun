@@ -304,7 +304,9 @@ export interface AppApi {
    * already on the ledger are skipped, and a row that matches a purchase the user typed in or scanned is counted once
    * (`matched`, included in `skipped`).
    */
-  importCsv(text: string): { added: number; skipped: number; matched: number; errors: string[] }
+  importCsv(text: string): { added: number; skipped: number; matched: number; review?: number; errors: string[] }
+  /** count a held statement row, or drop it; neither path runs an AI or moves money */
+  resolveImportReview(id: string, accept: boolean): { ok: boolean }
   /** add parsed spending (from email or receipt) after the user confirms — dedupes against existing */
   addSpending(candidates: SpendingCandidate[]): { added: number; duplicates: number }
   /**

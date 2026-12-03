@@ -16,6 +16,7 @@ import type {
   DreamItem,
   FindingKind,
   InjectionReport,
+  ImportReviewReason,
   ISODate,
   Minor,
   Payee,
@@ -661,6 +662,24 @@ export function receiptClean(r: SafetyReceipt): boolean {
 // ───────────────────────────── CSV import ─────────────────────────────
 
 export const MAX_CSV_BYTES = 5 * 1024 * 1024
+
+export interface ImportReviewCopy {
+  title: string
+  body: string
+  accept: string
+  ignore: string
+}
+
+export function importReviewCopy(reason: ImportReviewReason, lang: 'en' | 'id' | 'zh'): ImportReviewCopy {
+  if (reason === 'unmatched_refund') {
+    if (lang === 'zh') return { title: '未匹配的退款：这笔对吗？', body: '这笔收入找不到同商户、金额足够的更早消费。它还没有计入你的账目。', accept: '接受退款', ignore: '忽略这行' }
+    if (lang === 'id') return { title: 'Refund tidak cocok: sudah benar?', body: 'Pemasukan ini tidak cocok dengan pembelian sebelumnya di merchant yang sama dengan jumlah yang cukup. Belum kuhitung.', accept: 'Terima refund', ignore: 'Abaikan baris' }
+    return { title: 'Unmatched refund: is this right?', body: 'This incoming row has no earlier purchase at the same merchant for at least this amount. It is not counted yet.', accept: 'Accept refund', ignore: 'Ignore row' }
+  }
+  if (lang === 'zh') return { title: '请核对这行账单', body: '它可能与已有记录不一致，所以还没有计入你的账目。', accept: '接受这行', ignore: '忽略这行' }
+  if (lang === 'id') return { title: 'Periksa baris laporan ini', body: 'Baris ini mungkin tidak cocok dengan catatanmu, jadi belum kuhitung.', accept: 'Terima baris', ignore: 'Abaikan baris' }
+  return { title: 'Check this statement row', body: 'This may not match your existing records, so it is not counted yet.', accept: 'Accept row', ignore: 'Ignore row' }
+}
 
 export interface ImportOutcome {
   fileName: string

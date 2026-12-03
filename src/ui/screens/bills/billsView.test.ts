@@ -18,6 +18,7 @@ import {
   flaggedLines,
   groupBills,
   heroLine,
+  importReviewCopy,
   importSummary,
   isOpen,
   maskDigits,
@@ -456,6 +457,12 @@ describe('copy', () => {
     expect(moodFor(mei.derived.findings)).toBe('worried')
     expect(moodFor(arif.derived.findings)).toBe('calm')
     expect(moodFor([])).toBe('happy')
+  })
+
+  it('explains an unmatched refund in English, Indonesian and Chinese', () => {
+    expect(importReviewCopy('unmatched_refund', 'en')).toMatchObject({ title: 'Unmatched refund: is this right?', accept: 'Accept refund', ignore: 'Ignore row' })
+    expect(importReviewCopy('unmatched_refund', 'id').title).toBe('Refund tidak cocok: sudah benar?')
+    expect(importReviewCopy('unmatched_refund', 'zh').title).toBe('未匹配的退款：这笔对吗？')
   })
 
   it('summarises a CSV import for the toast', () => {
